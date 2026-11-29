@@ -110,16 +110,16 @@ from here.
 
 ## Roadmap
 
-Each roadmap item is specified as a PRD in `.claude/prds/` and built as an
-epic in `.claude/epics/` (the CCPM flow). This document says what and in what
-order; the PRDs say exactly what "done" means.
+Each roadmap item is a GitHub issue, captured as an idea and taken through
+the flow in `docs/wg/`. This document says what and in what order; the
+issues say exactly what "done" means.
 
 ### Already in the repo (prototype)
 
 Built in the first scaffold, before this vision. It is a prototype kept as
 reference, not a foundation: there is no real data and no real users, and the
-`core` PRD replaces it. Features listed here return only when their own PRD
-is built.
+`core` idea (#55) replaces it. Features listed here return only when their
+own idea is built.
 
 - Recipe book with prep/cook time, complexity, family rating, tags,
   ingredients with quantities and store aisle, steps, notes, source.
@@ -152,44 +152,44 @@ approved.
 Foundation pieces come before the numbered items. Accounts, then Vercel
 Connect sign-in, then custom domain, then core, are built first:
 
-- **Accounts (`.claude/prds/accounts.md`). Built.** Each of us has a
+- **Accounts (#8). Built.** Each of us has a
   personal account in one invite-only family, with an owner who manages
   members. Sign in with Google. Replaced the shared passcode.
-- **Vercel Connect sign-in (`.claude/prds/vercel-connect-auth.md`), right
+- **Vercel Connect sign-in (#48), right
   after accounts and before custom domain (decided 2026-11-11).** Google
   sign-in moves to Vercel Connect's Better Auth adapter in every
   environment, so previews sign in without the OAuth proxy and the domain
   move doesn't touch Google. Sessions last indefinitely; everyone is
   re-invited once.
-- **Custom domain (`.claude/prds/custom-domain.md`), right after Vercel
+- **Custom domain (#49), right after Vercel
   Connect sign-in and before passkeys.** Production moves to
   `meals.giddens.app`. Accounts goes live on the Vercel address first
   (decided 2026-11-11), so everyone signs in once more after the move;
   Google itself needs no change once sign-in goes through Connect.
-- **Passkeys (`.claude/prds/passkeys.md`), any time after custom domain.** Sign
+- **Passkeys (#50), any time after custom domain.** Sign
   in with Face ID or a fingerprint instead of Google. Nothing else waits on
   it.
-- **Email (`.claude/prds/email.md`), any time after accounts.** The app can
+- **Email (#51), any time after accounts.** The app can
   send email from our own domain, starting with invitation emails. Then
-  sign-in by email link (`email-sign-in`), so a Google account is no longer
-  required, and invitation expiry and re-send (`email-invite-status`).
+  sign-in by email link (#52), so a Google account is no longer
+  required, and invitation expiry and re-send (#53).
   Nothing else waits on them.
-- **Preview deploys (`.claude/prds/preview-deploys.md`), any time; nothing
+- **Preview deploys (#54), any time; nothing
   waits on it.** Decide
   which pushes build a Vercel preview so we stay inside the free plan's
   daily limit, and keep previews off the production database.
-- **Core (`.claude/prds/core.md`).** Replace the prototype with the
+- **Core (#55).** Replace the prototype with the
   foundation everything else needs: the favourites list of dinners (name,
   effort, ingredients), the allergy list as an absolute filter, and simple
   phone pages to manage both. Ingredient quantities and the "needs
-  ingredients" marker follow in `meal-details`, any time after core and
+  ingredients" marker follow in meal details (#56), any time after core and
   before the grocery list.
 
 1. **Weekly draft (`suggest_week`).** A scheduled task drafts the week's
    dinners and saves the plan, ready by Saturday afternoon. Built in small
-   PRDs, in this order: `weekly-draft` (the draft, the hard rules, the week
-   page), then `nights-off`, then `new-meal`; MCP tools come later in
-   `assistant-tools`.
+   ideas, in this order: weekly draft (#57: the draft, the hard rules, the
+   week page), then nights off (#58), then new meal (#59); MCP tools come
+   later in assistant tools (#60).
    - Seed the favourites list first: the eight starting favourites, growing
      to 15–20 dinners the family already likes, each tagged with prep effort
      (quick, normal, or pick-up) and checked against the allergy list.
@@ -198,7 +198,7 @@ Connect sign-in, then custom domain, then core, are built first:
    - Uses "last cooked" history so nothing repeats within a few weeks.
    - Includes one new meal, clearly marked, that resembles what we already
      like.
-   - MCP access for assistants is rebuilt later, in `assistant-tools`,
+   - MCP access for assistants is rebuilt later, in assistant tools (#60),
      before item 7.
 2. **Approve on the phone.** Shannon and Will get a text with a link. The
    mobile page shows each dinner with Approve and Swap; swaps come from
