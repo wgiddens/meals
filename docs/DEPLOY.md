@@ -7,7 +7,9 @@ covers the one-time setup only the repo owner can do, the production
 switch-over to Vercel Connect, and the hand checks that prove sign-in works.
 
 Never commit real emails, client ids, connector ids or secrets. Everything
-below uses placeholders: `<production-domain>` is the production address.
+below uses placeholders: `<production-domain>` is the production address,
+`meals.giddens.app`. Its DNS record is on Cloudflare (see [step
+6](#6-production-domain)).
 
 ## Production and previews are fully separate
 
@@ -146,6 +148,28 @@ any, redeploy.
       the repo owner to test while signed in to Vercel; family members use
       production.
 - [ ] Production stays public: the sign-in gate is its protection.
+
+### 6. Production domain
+
+`giddens.app` is registered on Cloudflare, and its nameservers stay there.
+Vercel serves `<production-domain>` and issues its certificate; Cloudflare
+only answers DNS for it.
+
+- [ ] **Vercel:** Project → Settings → Domains → Add Domain,
+      `<production-domain>`, connected to the Production environment. No
+      redirect, and no apex or `www` domain added with it.
+- [ ] **Cloudflare:** DNS → Records for `giddens.app`: one `CNAME` named
+      `meals`, whose target is the CNAME value Vercel shows for the domain,
+      with Proxy status **DNS only** (grey cloud) and TTL Auto. Proxied
+      would put Cloudflare's certificate and redirects in front of Vercel's.
+      It is the only record on `giddens.app`.
+- [ ] **Vercel shows the domain as Valid Configuration** and has issued its
+      certificate. `.app` is HSTS-preloaded, so browsers only ever use
+      https; Vercel redirects `http://` permanently to `https://`.
+
+The generated `*.vercel.app` address keeps answering, but nothing relies on
+it. Each push to `main` goes live at `<production-domain>` with no extra
+step.
 
 ## Production switch-over to Vercel Connect
 
