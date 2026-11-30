@@ -3,7 +3,7 @@
  * Auth instance on top of getDb(), then create a user and a session, read the
  * session back, and delete the user (which must take the session with it).
  * It also checks the configuration the spec promises: password sign-up is
- * refused, sessions last 90 days and renew on use, the cookie cache is off,
+ * refused, sessions last 400 days and renew on use, the cookie cache is off,
  * getAuth() stays request-time (it awaits connection() on every call), and in
  * production a missing BETTER_AUTH_SECRET makes getAuth() fail.
  *
@@ -465,9 +465,9 @@ async function main() {
     "the session cookie cache is off",
   );
   assert(
-    ctx.sessionConfig.expiresIn === 90 * 24 * 60 * 60 &&
-      SESSION_MAX_AGE_SECONDS === 90 * 24 * 60 * 60,
-    `sessions are configured to last 90 days (expiresIn ${ctx.sessionConfig.expiresIn}s)`,
+    ctx.sessionConfig.expiresIn === 400 * 24 * 60 * 60 &&
+      SESSION_MAX_AGE_SECONDS === 400 * 24 * 60 * 60,
+    `sessions are configured to last 400 days (expiresIn ${ctx.sessionConfig.expiresIn}s)`,
   );
 
   // ---- Invite-only sign-up -------------------------------------------------
@@ -748,7 +748,7 @@ async function main() {
   const days = (session.expiresAt.getTime() - Date.now()) / (24 * 60 * 60 * 1000);
   assert(
     Math.abs(days - SESSION_MAX_AGE_SECONDS / 86400) < 0.01,
-    `the session expires in 90 days (got ${days.toFixed(2)})`,
+    `the session expires in 400 days (got ${days.toFixed(2)})`,
   );
 
   const found = await ctx.internalAdapter.findSession(session.token);
@@ -756,7 +756,7 @@ async function main() {
 
   // Renew on use: pull the session's expiry back to 30 days, then read it
   // through the get-session endpoint with its signed cookie, as a browser
-  // would. The row's expiry must move back out to 90 days.
+  // would. The row's expiry must move back out to 400 days.
   const DAY_MS = 24 * 60 * 60 * 1000;
   await db
     .update(schema.session)
@@ -896,7 +896,7 @@ async function main() {
   );
 
   // Renewal reaches the browser: with the session pulled back to 30 days,
-  // a request through the proxy renews the row to 90 days and passes the
+  // a request through the proxy renews the row to 400 days and passes the
   // renewed cookie on.
   await db
     .update(schema.session)
@@ -906,8 +906,8 @@ async function main() {
   assert(outcomeOf(renewedThroughProxy) === "through", "proxy: the backdated session still gets through");
   const proxyRenewedDays = await daysLeft();
   assert(
-    Math.abs(proxyRenewedDays - 90) < 0.01,
-    `proxy: the session row is renewed to 90 days (got ${proxyRenewedDays.toFixed(2)})`,
+    Math.abs(proxyRenewedDays - 400) < 0.01,
+    `proxy: the session row is renewed to 400 days (got ${proxyRenewedDays.toFixed(2)})`,
   );
   const renewedCookie = renewedThroughProxy.headers
     .getSetCookie()
@@ -915,7 +915,7 @@ async function main() {
   const maxAge = Number(/max-age=(\d+)/i.exec(renewedCookie ?? "")?.[1]);
   assert(
     renewedCookie?.includes(encodeURIComponent(signed)) && Math.abs(maxAge - SESSION_MAX_AGE_SECONDS) < 5,
-    `proxy: the response sets the renewed session cookie for 90 days (got ${renewedCookie ?? "no cookie"})`,
+    `proxy: the response sets the renewed session cookie for 400 days (got ${renewedCookie ?? "no cookie"})`,
   );
   const notRenewedAgain = await throughProxy("/plan", cookie);
   assert(
@@ -934,7 +934,7 @@ async function main() {
   );
 
   const renewed = await daysLeft();
-  assert(Math.abs(renewed - 90) < 0.01, `using the session renews it to 90 days (got ${renewed.toFixed(2)})`);
+  assert(Math.abs(renewed - 400) < 0.01, `using the session renews it to 400 days (got ${renewed.toFixed(2)})`);
   const setCookie = getSession.headers.getSetCookie().join("\n");
   assert(
     setCookie.includes(ctx.authCookies.sessionToken.name) &&

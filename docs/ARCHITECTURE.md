@@ -28,7 +28,7 @@ src/
     plan.ts          weekly supper plan
     grocery.ts       aggregate plan ingredients → shopping list
     today.ts         request-time "today" for pages
-    auth.ts          getAuth(): Better Auth (Google, 90-day sessions, the
+    auth.ts          getAuth(): Better Auth (Google, 400-day sessions, the
                      invite-only hooks, the preview OAuth proxy)
     auth-client.ts   Better Auth's browser client (starts Google sign-in)
     gate.ts          gate decisions from the environment: dev owner,
@@ -132,8 +132,9 @@ ChatGPT's and Claude's connector UIs prefer it.
 
 Each family member has a personal account in one invite-only family and
 signs in with Google, through Better Auth (`src/lib/auth.ts`). Sessions are
-rows in our Postgres, 90 days long and renewed at most once a day while in
-use. Email and password sign-in is off.
+rows in our Postgres, 400 days long (the longest a browser keeps a cookie)
+and renewed at most once a day while in use. Email and password sign-in is
+off.
 
 Settings (all unset locally; values per environment in
 [DEPLOY.md](DEPLOY.md#4-vercel-environment-variables)):
