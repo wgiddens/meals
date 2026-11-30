@@ -15,7 +15,8 @@ Claude, ChatGPT or Gemini looks at when you ask "what's for supper tonight?"
 
 Where it's heading: a dinner plan drafted for us every Saturday, approved on
 Shannon's phone in a few taps, and one Walmart pickup for the groceries.
-Product vision and roadmap: [docs/PRODUCT.md](docs/PRODUCT.md).
+Product vision: [docs/PRODUCT.md](docs/PRODUCT.md). Roadmap: GitHub issues
+labelled `idea`.
 How it's built: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
 
 ## Run it locally
@@ -119,7 +120,7 @@ claude mcp add --transport http meals https://<host>/api/mcp --header "Authoriza
 
 **ChatGPT:** Settings → Connectors → Create (requires developer mode) with the
 same URL. ChatGPT's connector UI prefers OAuth; a shared token works through
-developer mode today, and OAuth is on the roadmap.
+developer mode today, and OAuth is a planned idea (#75).
 
 **Gemini CLI** (`~/.gemini/settings.json`):
 
