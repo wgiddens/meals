@@ -292,4 +292,26 @@ no real emails or ids.
     integration variable for both), unlike step 1 above, so these checks
     ran against the production database. Accepted for this check (nobody
     uses the app yet); separating them belongs with preview deploys (#54).
-- **Production:** not done yet.
+- **Production, 2026-11-29**, run by the repo owner with Claude, right
+  after #82 merged:
+  - **Switch-over steps 1–3:** done. A new Google client, "Meals
+    production (Connect)", with only the Connect callback; the connector
+    `google/meals-production`, linked to Production only;
+    `VERCEL_CONNECT_GOOGLE` set on Production and production redeployed.
+    `/sign-in` then offered "Continue with Google".
+  - **Step 4, clear accounts:** done, after a Neon snapshot. Users,
+    sessions, accounts, invitations and verifications all counted 0.
+  - **Owner signs in:** passed. The first fresh sign-up through Connect:
+    role Owner, `email_verified` true, provider `google` with Google's own
+    21-digit numeric `sub`.
+  - **Step 7, delete the old sign-in:** done. `GOOGLE_CLIENT_ID`,
+    `GOOGLE_CLIENT_SECRET`, `OAUTH_PROXY_URL`, `OAUTH_PROXY_SECRET` and
+    `OAUTH_PROXY_PREVIEW_PATTERN` deleted from every environment (Preview's
+    `BETTER_AUTH_URL` was already gone), and the prototype's
+    `HOUSEHOLD_PASSCODE` with them. The old "Meals production" and "Meals
+    preview" Google clients deleted (Google keeps them restorable for 30
+    days). The proxy's hand-back paths answer 404.
+  - **Invited member, uninvited account, removed member:** not yet run.
+    Step 7 ran before them at the owner's call, so the Instant Rollback in
+    [Rollback](#rollback) now needs the old Google client re-created
+    first.
