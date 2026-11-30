@@ -17,8 +17,8 @@ import { completeSignUp, signUpRole } from "@/lib/family";
  * exists once a request has arrived. Never call getAuth() at module scope.
  */
 
-/** 90 days, so a family phone stays signed in. */
-export const SESSION_MAX_AGE_SECONDS = 90 * 24 * 60 * 60;
+/** 400 days: browsers cap a cookie's lifetime there, and use renews it daily. */
+export const SESSION_MAX_AGE_SECONDS = 400 * 24 * 60 * 60;
 /** Push the expiry forward at most once a day while the session is in use. */
 const SESSION_REFRESH_SECONDS = 24 * 60 * 60;
 
