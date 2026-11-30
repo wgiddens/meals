@@ -168,8 +168,17 @@ only answers DNS for it.
       https; Vercel redirects `http://` permanently to `https://`.
 
 The generated `*.vercel.app` address keeps answering, but nothing relies on
-it. Each push to `main` goes live at `<production-domain>` with no extra
-step.
+it, and nobody can sign in there. Vercel's production domain
+(`VERCEL_PROJECT_PRODUCTION_URL`) is the project's shortest production
+custom domain, so once `<production-domain>` is added it and
+`BETTER_AUTH_URL` are the same host, and the `*.vercel.app` address is not
+an allowed one. Each push to `main` goes live at `<production-domain>` with
+no extra step.
+
+- [ ] **Redeploy production after adding or changing the domain.**
+      `VERCEL_PROJECT_PRODUCTION_URL` is fixed when a deployment is built. A
+      deployment built before `<production-domain>` was added fails at
+      `<production-domain>` with "Host … is not in the allowed hosts list".
 
 ## Production switch-over to Vercel Connect
 
@@ -240,7 +249,8 @@ member's, and one that is not invited. Use a private window for each person.
       shows their name, email and role.
 - [ ] **Owner invites a second person.** On `/family`, invite them by name
       and the email of their Google account. They appear under pending
-      invitations, and the page shows the address to pass on.
+      invitations, and the page shows `https://<production-domain>` as the
+      address to pass on.
 - [ ] **They sign in with Google.** In another window, the invited account
       signs in and lands on the app. `/family` now lists them as Member and
       the invitation is gone.
@@ -251,6 +261,10 @@ member's, and one that is not invited. Use a private window for each person.
       removes the second person on `/family`. In the member's window, the
       next page load goes to `/sign-in` (an API call gets a 401). Re-invite
       them afterwards if they should stay.
+- [ ] **The generated address signs nobody in.** The project's
+      `*.vercel.app` production address answers `/sign-in` with a
+      "This page couldn't load" server error, because it is not an allowed
+      host.
 
 ### Preview
 
