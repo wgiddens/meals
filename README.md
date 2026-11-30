@@ -86,8 +86,9 @@ There is one family per deployment, and it is invite only.
 - **No automatic account linking.** A member is tied to the Google account
   they first signed in with. If that Google account is deleted and
   re-created, sign-in is refused until the owner removes and re-invites them.
-- **Sessions last 90 days** and are renewed while in use, so a phone stays
-  signed in. **My account** changes your display name and signs you out.
+- **Sessions last 400 days**, the longest a browser keeps a cookie, and are
+  renewed while in use, so a phone stays signed in. **My account** changes
+  your display name and signs you out.
 
 Two layers check every request: `src/proxy.ts` looks the session up before
 any page or API route (signed-out pages go to `/sign-in`, API calls get a
