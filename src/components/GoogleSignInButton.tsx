@@ -5,14 +5,13 @@ import { authClient } from "@/lib/auth-client";
 
 /**
  * "Continue with Google": starts Better Auth's Google sign-in, which ends in
- * a full-page redirect to Google and back. No typing.
+ * a full-page redirect to Google, through Vercel Connect, and back. No typing.
  *
  * `next` is the safe return path the sign-in page already checked. Both
- * addresses are passed as absolute URLs on this page's own origin, so that on
- * a Vercel preview, where Google returns through the fixed OAuth proxy
- * deployment, every outcome (success, refusal, cancel) still lands back on
- * the preview the person started on. Better Auth checks them against its
- * trusted origins before anything is sent to Google.
+ * addresses are passed as absolute URLs on this page's own origin, so every
+ * outcome (success, refusal, cancel) lands back on the address the person
+ * started on. Better Auth checks them against its trusted origins before
+ * anything is sent to Connect.
  */
 export function GoogleSignInButton({ next }: { next: string }) {
   const [pending, setPending] = useState(false);
