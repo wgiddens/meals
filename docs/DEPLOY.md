@@ -7,7 +7,9 @@ covers the one-time setup only the repo owner can do, the production
 switch-over to Vercel Connect, and the hand checks that prove sign-in works.
 
 Never commit real emails, client ids, connector ids or secrets. Everything
-below uses placeholders: `<production-domain>` is the production address.
+below uses placeholders: `<production-domain>` is the production address,
+`meals.giddens.app`. Its DNS record is on Cloudflare (see [step
+6](#6-production-domain)).
 
 ## Production and previews are fully separate
 
@@ -147,6 +149,37 @@ any, redeploy.
       production.
 - [ ] Production stays public: the sign-in gate is its protection.
 
+### 6. Production domain
+
+`giddens.app` is registered on Cloudflare, and its nameservers stay there.
+Vercel serves `<production-domain>` and issues its certificate; Cloudflare
+only answers DNS for it.
+
+- [ ] **Vercel:** Project → Settings → Domains → Add Domain,
+      `<production-domain>`, connected to the Production environment. No
+      redirect, and no apex or `www` domain added with it.
+- [ ] **Cloudflare:** DNS → Records for `giddens.app`: one `CNAME` named
+      `meals`, whose target is the CNAME value Vercel shows for the domain,
+      with Proxy status **DNS only** (grey cloud) and TTL Auto. Proxied
+      would put Cloudflare's certificate and redirects in front of Vercel's.
+      It is the only record on `giddens.app`.
+- [ ] **Vercel shows the domain as Valid Configuration** and has issued its
+      certificate. `.app` is HSTS-preloaded, so browsers only ever use
+      https; Vercel redirects `http://` permanently to `https://`.
+
+The generated `*.vercel.app` address keeps answering, but nothing relies on
+it, and nobody can sign in there. Vercel's production domain
+(`VERCEL_PROJECT_PRODUCTION_URL`) is the project's shortest production
+custom domain, so once `<production-domain>` is added it and
+`BETTER_AUTH_URL` are the same host, and the `*.vercel.app` address is not
+an allowed one. Each push to `main` goes live at `<production-domain>` with
+no extra step.
+
+- [ ] **Redeploy production after adding or changing the domain.**
+      `VERCEL_PROJECT_PRODUCTION_URL` is fixed when a deployment is built. A
+      deployment built before `<production-domain>` was added fails at
+      `<production-domain>` with "Host … is not in the allowed hosts list".
+
 ## Production switch-over to Vercel Connect
 
 Run this right after the Connect bundle merges to `main`. Merging deploys
@@ -216,7 +249,8 @@ member's, and one that is not invited. Use a private window for each person.
       shows their name, email and role.
 - [ ] **Owner invites a second person.** On `/family`, invite them by name
       and the email of their Google account. They appear under pending
-      invitations, and the page shows the address to pass on.
+      invitations, and the page shows `https://<production-domain>` as the
+      address to pass on.
 - [ ] **They sign in with Google.** In another window, the invited account
       signs in and lands on the app. `/family` now lists them as Member and
       the invitation is gone.
@@ -227,6 +261,10 @@ member's, and one that is not invited. Use a private window for each person.
       removes the second person on `/family`. In the member's window, the
       next page load goes to `/sign-in` (an API call gets a 401). Re-invite
       them afterwards if they should stay.
+- [ ] **The generated address signs nobody in.** The project's
+      `*.vercel.app` production address answers `/sign-in` with a
+      "This page couldn't load" server error, because it is not an allowed
+      host.
 
 ### Preview
 
