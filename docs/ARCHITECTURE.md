@@ -125,8 +125,8 @@ for the same reason.
 Tools are registered with zod input schemas, so each assistant sees typed,
 documented functions. Auth is a shared bearer token (`MCP_API_KEY`); the
 endpoint also advertises RFC 9728 protected-resource metadata, so moving to
-OAuth later is additive. OAuth is on the roadmap (docs/PRODUCT.md), since
-ChatGPT's and Claude's connector UIs prefer it.
+OAuth later is additive. OAuth is a planned idea (#75), since ChatGPT's and
+Claude's connector UIs prefer it.
 
 ## Accounts and the sign-in gate
 
