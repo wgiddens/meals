@@ -257,5 +257,39 @@ Protection on and signed in to Vercel:
 Record the date, who ran it and the outcome of each step above here, with
 no real emails or ids.
 
-- **Preview:** not done yet.
+- **Preview, 2026-11-29**, run by the repo owner with Claude, on the slice
+  #66 preview (preview connector, `BETTER_AUTH_URL` unset on Preview):
+  - **Both addresses:** passed. Signed in on the branch address and, after
+    signing out, on the per-deployment address; each landed back on the
+    address it started from.
+  - **Same account again:** passed. Both sign-ins reached the one existing
+    Owner account, with no `account_not_linked`.
+  - **`sub`:** Google's own. The Owner's `account` row (provider `google`,
+    a 21-digit numeric id) was created on 2026-11-11 by the old built-in
+    Google sign-in, and Connect's sign-ins matched it. A replacement
+    connector, or a rollback to the old build, keeps working for existing
+    accounts.
+  - **`email_verified`:** true as far as checked. These sign-ins reused an
+    existing account, so the sign-up hook that checks it did not run. The
+    spike saw `email_verified: true` in Connect's userinfo with the same
+    connector (2026-11-12), and the offline checks prove that false or
+    missing is refused. The production hand check, whose re-invited
+    members sign up afresh, is the first real sign-up through Connect.
+  - **Gateway `redirect_uri` check:** passed. With the preview connector,
+    Connect refused `https://example.com/…` and another team's
+    `https://meals-git-someone-else.vercel.app/…` ("redirect_uri is not
+    registered for this client"), and accepted this preview's own callback.
+  - **`prompt=consent`:** Connect sends `prompt=consent` and
+    `access_type=offline` to Google on every sign-in (the connector's
+    authorization parameters). Google still showed a short "signing back
+    in" page, not the full consent screen, for a returning account, so it
+    is left as is.
+  - **Invited member, uninvited account, removed member:** not run on the
+    preview, which had only the owner's Google account to hand. Covered by
+    the offline checks (full sign-ins through the real handler) and by the
+    production hand check.
+  - **Found:** Preview shares Production's `DATABASE_URL` (one Neon
+    integration variable for both), unlike step 1 above, so these checks
+    ran against the production database. Accepted for this check (nobody
+    uses the app yet); separating them belongs with preview deploys (#54).
 - **Production:** not done yet.
