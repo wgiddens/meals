@@ -29,7 +29,7 @@ src/
     grocery.ts       aggregate plan ingredients → shopping list
     today.ts         request-time "today" for pages
     auth.ts          getAuth(): Better Auth (Google, 90-day sessions, the
-                     invite-only hooks, the preview OAuth proxy)
+                     invite-only hooks, sign-in through Vercel Connect)
     auth-client.ts   Better Auth's browser client (starts Google sign-in)
     gate.ts          gate decisions from the environment: dev owner,
                      sign-in or closed; safe return paths
@@ -63,7 +63,7 @@ src/
 drizzle/             generated SQL migrations (committed)
 scripts/smoke.ts     end-to-end check of the data layer against a temp DB
 scripts/check-import.ts  importer checks against scripts/fixtures/import/*.html
-scripts/check-auth.ts    sign-in foundation, the gate and the preview proxy
+scripts/check-auth.ts    sign-in foundation, the gate and Connect sign-in
 scripts/check-accounts.ts  the account rules, one section per criterion
 scripts/migrate-if-configured.mjs  build step: migrate when DATABASE_URL is set
 docs/                this file, DEPLOY.md and PRODUCT.md
@@ -131,7 +131,8 @@ ChatGPT's and Claude's connector UIs prefer it.
 ## Accounts and the sign-in gate
 
 Each family member has a personal account in one invite-only family and
-signs in with Google, through Better Auth (`src/lib/auth.ts`). Sessions are
+signs in with Google, through Better Auth (`src/lib/auth.ts`) and Vercel
+Connect. Sessions are
 rows in our Postgres, 90 days long and renewed at most once a day while in
 use. Email and password sign-in is off.
 
@@ -141,10 +142,9 @@ Settings (all unset locally; values per environment in
 | Variable | Role |
 | --- | --- |
 | `BETTER_AUTH_SECRET` | Signs session cookies. Production fails closed without it. |
-| `BETTER_AUTH_URL` | The site's public address: sign-in redirects, and the address shown on `/family` after inviting. On Preview: the fixed preview's address, the same as `OAUTH_PROXY_URL` (see [DEPLOY.md](DEPLOY.md)). |
-| `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` | The Google OAuth client. Both set turns sign-in on. |
+| `BETTER_AUTH_URL` | Production only: the site's public address, the host sign-in is accepted on (below), and the address shown on `/family` after inviting. Unset on Preview. |
+| `VERCEL_CONNECT_GOOGLE` | The Vercel Connect connector for Google. Setting it turns sign-in on. |
 | `OWNER_EMAIL` | Who becomes the owner on first sign-in; needed only until then. |
-| `OAUTH_PROXY_URL`, `OAUTH_PROXY_SECRET`, `OAUTH_PROXY_PREVIEW_PATTERN` | Google sign-in on Vercel previews only (below). |
 
 ### Two layers
 
@@ -195,46 +195,50 @@ checks can run them against a temporary database.
 
 `src/lib/gate.ts` decides the mode from the environment alone:
 
-- **dev-owner**: not production and no Google client configured. Everyone is
+- **dev-owner**: not production and no Google connector configured. Everyone is
   the built-in dev owner, created on first use, so `npm run dev` needs no
   setup. If the database already has an owner, that owner is reused, which
   is why a local dev server must never point at the production database.
-- **sign-in**: a Google client is configured (and, in production,
-  `BETTER_AUTH_SECRET` too).
-- **closed**: production with Google or `BETTER_AUTH_SECRET` missing. Nothing
-  is accessible, and `/sign-in` says sign-in isn't set up.
+- **sign-in**: a Google connector is configured (and, in production,
+  `BETTER_AUTH_SECRET` and at least one allowed host too).
+- **closed**: production with the connector, `BETTER_AUTH_SECRET` or an
+  allowed host missing. Nothing is accessible, and `/sign-in` says sign-in
+  isn't set up.
 
 `NODE_ENV === "production"` is checked first, before any sign-in setting is
 read, so a production build can never reach the dev owner. In production
 `/api/mcp` also refuses every request when `MCP_API_KEY` is unset.
 
-### Google sign-in on Vercel previews
+### Google sign-in through Vercel Connect
 
-Google only redirects to addresses registered on the OAuth client, and every
-preview has a new address. Previews therefore send Google sign-in through one
-fixed preview with Better Auth's `oAuthProxy` plugin: Google returns there,
-it exchanges the code and hands a sealed profile back to the preview the
-sign-in started on, which creates the session in its own database. The roles
-(`oauthProxyRole()` in `src/lib/auth.ts`) are decided from `VERCEL_ENV` and
-`VERCEL_BRANCH_URL`, never from the request:
+Google sign-in goes through Vercel Connect's OAuth gateway, with its Better
+Auth adapter (`@vercel/connect/betterauth`) registered under the provider id
+`google`. Google's OAuth client has one redirect address,
+`https://connect.vercel.com/callback`; Connect sends each sign-in back to the
+deployment it started on, so every preview signs in on its own address with
+nothing registered per preview. The account id is Google's own `sub`. Connect
+authenticates each code exchange with the deployment's Vercel OIDC token, and
+each exchange counts as one Connect token request.
 
-- **production** (`VERCEL_ENV=production`): never runs the proxy, ignores
-  every `OAUTH_PROXY_*` variable and refuses hand-backs. A production hosted
-  outside Vercel has no `VERCEL_ENV`, so it must not set `OAUTH_PROXY_*`.
-- **fixed**: the preview whose branch address is `OAUTH_PROXY_URL`. It only
-  hands sign-ins back to itself or to previews matching
-  `OAUTH_PROXY_PREVIEW_PATTERN`, and refuses hand-backs sent to it.
-- **receiver**: every other preview. It accepts a hand-back only in the
-  browser that started the sign-in.
-- **off**: no `OAUTH_PROXY_URL`, or `OAUTH_PROXY_SECRET` missing or equal to
-  `BETTER_AUTH_SECRET`.
+Better Auth's base URL comes from the request's `Host` header, but only for
+the hosts `authAllowedHosts()` in `src/lib/gate.ts` allows, decided from the
+environment alone:
 
-Known residuals, accepted for previews only: whoever holds the Preview
-`OAUTH_PROXY_SECRET` can forge a hand-back to a preview; and
-`OAUTH_PROXY_PREVIEW_PATTERN` could match a preview in another Vercel scope
-whose slug ends the same way. Exploiting that still needs the Preview
-`OAUTH_PROXY_SECRET` and exposes at most a preview user's basic Google
-profile, never a production sign-in. Setup is in [DEPLOY.md](DEPLOY.md).
+| Environment | Allowed hosts |
+| --- | --- |
+| Production (`VERCEL_ENV=production`) | The hosts of `BETTER_AUTH_URL` and `VERCEL_PROJECT_PRODUCTION_URL`, but none unless `BETTER_AUTH_URL` is a valid https URL |
+| Preview | This deployment's `VERCEL_URL` and `VERCEL_BRANCH_URL` |
+| Not `NODE_ENV=production` | Also `localhost` and `127.0.0.1`, any port |
+
+Never a wildcard, and never a preview host in production. A request on any
+other host is refused. Better Auth trusts the same hosts as origins for
+`callbackURL`, and deployed builds use https only. `x-forwarded-host` is
+ignored.
+
+Connect asks for `offline_access`, so each account row holds a Connect
+refresh token the app never uses; Better Auth stores it encrypted. A failed
+code exchange comes back to `/sign-in?error=invalid_code`, and only the
+`ConnectError`'s code and status are logged, never its vendor detail.
 
 ## Photo → recipe
 
@@ -296,8 +300,9 @@ in `scripts/fixtures/import` and the URL guard, with no network.
 - `npm run typecheck` – TypeScript
 - `npm run lint` – ESLint
 - `npm run check:import` – URL importer against fixture pages, no network
-- `npm run check:auth` – the sign-in foundation, the proxy gate and the
-  preview OAuth proxy, on a temp PGlite DB
+- `npm run check:auth` – the sign-in foundation, the proxy gate and full
+  Google sign-ins through Vercel Connect (stubbed, no network), on temp
+  PGlite DBs
 - `npm run check:accounts` – the account rules, on a temp PGlite DB
 - `npm run smoke` – runs `check:import`, `check:auth` and `check:accounts`,
   then creates a temp PGlite DB and walks recipes → plan → list
@@ -321,10 +326,6 @@ PR cancels the run it supersedes.
   `main`.
 - Changes reach `main` through a pull request, and the pull request must have
   a green CI check before it is merged.
-- Once the accounts epic has merged, a long-lived `auth-proxy` branch tracks
-  `main`: its preview is the fixed preview that every preview's Google
-  sign-in goes through. It is fast-forwarded after each merge to `main` and
-  never committed to directly ([DEPLOY.md](DEPLOY.md#3-the-fixed-preview-oauth-proxy)).
 
 ### Hosting
 
