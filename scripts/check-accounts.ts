@@ -21,7 +21,7 @@
  * sets its own. It stops at the first failed assertion and exits 1.
  *
  * scripts/check-auth.ts covers the sign-in foundation (session lifetime and
- * renewal, the proxy, the production secret guard). Some of its assertions
+ * renewal, Google sign-in through Vercel Connect, the production secret guard). Some of its assertions
  * overlap with these; this script is the one that maps to the criteria.
  *
  * To run the same checks against a real Postgres server, set
@@ -43,7 +43,7 @@ if (realUrl) {
   delete process.env.DATABASE_URL;
 }
 // Nothing from the caller's environment may decide the outcome.
-for (const name of ["BETTER_AUTH_SECRET", "BETTER_AUTH_URL", "GOOGLE_CLIENT_ID", "GOOGLE_CLIENT_SECRET", "NEXT_RUNTIME"]) {
+for (const name of ["BETTER_AUTH_SECRET", "BETTER_AUTH_URL", "VERCEL_CONNECT_GOOGLE", "VERCEL_ENV", "NEXT_RUNTIME"]) {
   delete process.env[name];
 }
 const env = process.env as Record<string, string | undefined>;
@@ -236,8 +236,8 @@ async function main() {
     const owners = async () => db.select().from(schema.user).where(eq(schema.user.role, "owner"));
     const roleOf = async (id: string) =>
       (await db.select({ role: schema.user.role }).from(schema.user).where(eq(schema.user.id, id)))[0]?.role;
-    const sessionFor = (cookie: string) => auth.api.getSession({ headers: new Headers({ cookie }) });
-    const google = { GOOGLE_CLIENT_ID: "check-id", GOOGLE_CLIENT_SECRET: "check-secret" };
+    const sessionFor = (cookie: string) => auth.api.getSession({ headers: new Headers({ cookie, host: "localhost:3000" }) });
+    const google = { VERCEL_CONNECT_GOOGLE: "oauth/check-connector" };
 
     // ---- [2] Neither owner nor invited ------------------------------------------
     section("[2] an email that is neither the owner nor invited cannot create a user");
@@ -389,7 +389,7 @@ async function main() {
     // Better Auth's types already leave `role` out of the body; the cast sends it
     // anyway, as a hand-made request would.
     const updateUser = (cookie: string, body: Record<string, unknown>) =>
-      auth.api.updateUser({ body: body as never, headers: new Headers({ cookie }) });
+      auth.api.updateUser({ body: body as never, headers: new Headers({ cookie, host: "localhost:3000" }) });
     for (const [label, body] of [
       ["role alone", { role: "owner" }],
       ["role with a name", { name: "Shannon the owner", role: "owner" }],
@@ -487,7 +487,7 @@ async function main() {
       "7.2 before removal, getSession resolves the member's cookies",
     );
     assert(
-      (await withEnv(google, () => member.memberForRequest(new Headers({ cookie: browserCookie }))))?.id ===
+      (await withEnv(google, () => member.memberForRequest(new Headers({ cookie: browserCookie, host: "localhost:3000" }))))?.id ===
         shannon.id,
       "7.3 before removal, the member gate resolves the member's cookie",
     );
@@ -500,7 +500,7 @@ async function main() {
     );
     assert((await sessionFor(browserCookie)) === null, "7.6 getSession with the removed member's cookies returns null");
     assert(
-      (await withEnv(google, () => member.memberForRequest(new Headers({ cookie: browserCookie })))) === null,
+      (await withEnv(google, () => member.memberForRequest(new Headers({ cookie: browserCookie, host: "localhost:3000" })))) === null,
       "7.7 the member gate returns no member for the removed member's cookies",
     );
     const removeOwner = await familyOutcome(family.removeMember(owner, owner.id, db));
@@ -512,11 +512,11 @@ async function main() {
 
     // ---- [10] No dev owner in production -------------------------------------------------
     section("[10] the dev-owner shortcut is refused when NODE_ENV is production");
-    const toggles = ["GOOGLE_CLIENT_ID", "GOOGLE_CLIENT_SECRET", "BETTER_AUTH_SECRET"] as const;
+    const toggles = ["VERCEL_CONNECT_GOOGLE", "BETTER_AUTH_URL", "BETTER_AUTH_SECRET"] as const;
     const values = [undefined, "", " ", "set"];
     let combos = 0;
     for (let mask = 0; mask < values.length ** toggles.length; mask++) {
-      const productionEnv: Record<string, string | undefined> = { NODE_ENV: "production" };
+      const productionEnv: Record<string, string | undefined> = { NODE_ENV: "production", VERCEL_ENV: "production" };
       toggles.forEach((name, i) => {
         productionEnv[name] = values[Math.floor(mask / values.length ** i) % values.length];
       });
@@ -525,20 +525,20 @@ async function main() {
       }
       combos++;
     }
-    assert(combos === 64, `10.1 devOwnerAllowed is false for all ${combos} production configurations of Google and the secret`);
+    assert(combos === 64, `10.1 devOwnerAllowed is false for all ${combos} production configurations of the connector, the address and the secret`);
     assert(
       member.devOwnerAllowed({ NODE_ENV: "development" }) && member.devOwnerAllowed({}),
-      "10.2 outside production with no Google client the shortcut is allowed, so 10.1 is not vacuous",
+      "10.2 outside production with no Google connector the shortcut is allowed, so 10.1 is not vacuous",
     );
     // The gate itself: with no sign-in configuration, production lets nobody in
     // and makes no dev owner.
     const devOwnerRows = async () => db.select().from(schema.user).where(eq(schema.user.id, member.DEV_OWNER.id));
     const productionLookup = await withEnv({ NODE_ENV: "production" }, () =>
-      member.lookUpMember(new Headers({ cookie: ownerSignIn.cookie })),
+      member.lookUpMember(new Headers({ cookie: ownerSignIn.cookie, host: "localhost:3000" })),
     );
     assert(
       productionLookup.member === null && (await devOwnerRows()).length === 0,
-      "10.3 in production with no Google client, lookUpMember returns nobody and creates no dev owner",
+      "10.3 in production with no Google connector, lookUpMember returns nobody and creates no dev owner",
     );
 
     // ---- [8] continued: a dev owner exists, then OWNER_EMAIL is configured -------------------

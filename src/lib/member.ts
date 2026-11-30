@@ -88,7 +88,7 @@ export async function ensureDevOwner(db?: Db): Promise<Member> {
 }
 
 /**
- * The signed-in member, or null. Outside production with no Google client,
+ * The signed-in member, or null. Outside production with no Google connector,
  * that is always the dev owner. In production with sign-in not configured,
  * it is always null, so nothing is accessible.
  */
