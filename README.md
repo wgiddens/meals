@@ -38,7 +38,7 @@ Open http://localhost:3000. No database to install: locally the app runs an
 embedded Postgres (PGlite) stored in `./data/pglite`. The seed step adds a few
 starter recipes; skip it if you'd rather start empty.
 
-No sign-in either: with no Google client configured, you are the built-in
+No sign-in either: with no Google connector configured, you are the built-in
 **dev owner** (see [Accounts](#accounts)). Never point a local dev server at
 the production database: the dev owner reuses whoever already owns that
 database, so anyone who can reach your dev server would act as the family's
@@ -61,10 +61,9 @@ Sign-in settings. Leave them all unset locally; set them on every deployment
 | Variable | Purpose |
 | --- | --- |
 | `BETTER_AUTH_SECRET` | Signs session cookies. Required on a deployment; generate with `openssl rand -base64 32`. |
-| `BETTER_AUTH_URL` | The site's public address, for sign-in redirects and the address shown after inviting someone. On Preview: the fixed preview's address, the same as `OAUTH_PROXY_URL` (see [docs/DEPLOY.md](docs/DEPLOY.md)). |
-| `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` | The Google OAuth client. Setting both turns sign-in on. |
+| `BETTER_AUTH_URL` | Production only: the site's public address, the host sign-in is accepted on (with Vercel's production domain), and the address shown after inviting someone. Unset on Preview, where each preview accepts sign-in on its own two Vercel addresses. |
+| `VERCEL_CONNECT_GOOGLE` | The Vercel Connect connector for Google. Setting it turns sign-in on. |
 | `OWNER_EMAIL` | The Google account that becomes the family's owner on its first sign-in. Needed only until then. |
-| `OAUTH_PROXY_URL`, `OAUTH_PROXY_SECRET`, `OAUTH_PROXY_PREVIEW_PATTERN` | Google sign-in on Vercel previews only. Never on production. See `.env.example`. |
 
 ## Accounts
 
@@ -96,7 +95,7 @@ any page or API route (signed-out pages go to `/sign-in`, API calls get a
 except `/api/auth` (the sign-in endpoints themselves) and `/api/mcp` (which
 checks its own `MCP_API_KEY` bearer token).
 
-Locally, with no Google client configured, you are the built-in **dev
+Locally, with no Google connector configured, you are the built-in **dev
 owner** and nothing asks you to sign in. In production that shortcut is
 unreachable, and if the sign-in settings are incomplete the app **fails
 closed**: nothing is accessible and `/sign-in` says sign-in isn't set up.
@@ -189,10 +188,10 @@ a branch and open a pull request into `main`. CI (GitHub Actions) runs
 typecheck, lint, smoke and build on every pull request, and the check must be
 green before the PR is merged.
 
-Hosting and the one-time setup (Google OAuth clients, Vercel variables, a
-separate Preview database) are in [docs/DEPLOY.md](docs/DEPLOY.md). Short
+Hosting and the one-time setup (Google OAuth clients, Vercel Connect
+connectors, Vercel variables, a separate Preview database) are in [docs/DEPLOY.md](docs/DEPLOY.md). Short
 version: Vercel with its Neon Postgres integration; every build applies the
 database migrations; production and previews use separate Google clients,
-secrets and databases. Family members use production and sign in with
+Connect connectors, secrets and databases. Family members use production and sign in with
 Google. Assistants are unaffected: `/api/mcp` keeps using its own
 `MCP_API_KEY` bearer token.

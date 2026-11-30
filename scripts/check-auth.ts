@@ -17,12 +17,13 @@
  * member gets through while a forged cookie or a removed member's cookie is
  * redirected to sign-in (pages) or gets 401 (API routes).
  *
- * And Google sign-in on Vercel previews (the OAuth proxy in src/lib/auth.ts):
- * the trusted origins stay this project's own, and in a child process with
- * two deployments (a fixed one and a preview, each with its own temporary
- * PGlite) and Google's token endpoint stubbed, a preview sign-in completes
- * through the fixed deployment, while a hand-back forged with the proxy
- * secret is refused by the fixed deployment and by production.
+ * And Google sign-in through Vercel Connect (src/lib/auth.ts): in a child
+ * process with two deployments (a preview and production, each with its own
+ * temporary PGlite), a fake Vercel OIDC token and Connect's token and
+ * userinfo endpoints stubbed, full sign-ins follow the family rules, start
+ * and return only on each deployment's own hosts, store encrypted tokens,
+ * and never log Connect's vendor detail; ID-token sign-in and the old OAuth
+ * proxy's hand-back paths are refused. No network is used.
  *
  *   npm run check:auth
  *
@@ -43,10 +44,10 @@ import path from "node:path";
  * NODE_ENV=production and no BETTER_AUTH_SECRET.
  */
 const PRODUCTION_CHILD = process.env.CHECK_AUTH_PRODUCTION_CHILD === "1";
-/** Set only in the child process that checks the OAuth proxy (always PGlite). */
-const PROXY_CHILD = process.env.CHECK_AUTH_PROXY_CHILD === "1";
+/** Set only in the child process that checks Google sign-in through Vercel Connect (always PGlite). */
+const CONNECT_CHILD = process.env.CHECK_AUTH_CONNECT_CHILD === "1";
 
-const realUrl = PROXY_CHILD ? undefined : process.env.CHECK_AUTH_DATABASE_URL;
+const realUrl = CONNECT_CHILD ? undefined : process.env.CHECK_AUTH_DATABASE_URL;
 if (realUrl) {
   process.env.DATABASE_URL = realUrl;
 } else {
@@ -59,10 +60,9 @@ if (realUrl) {
   delete process.env.DATABASE_URL;
 }
 // The checks must not depend on any sign-in configuration being present.
-delete process.env.BETTER_AUTH_SECRET;
-delete process.env.GOOGLE_CLIENT_ID;
-delete process.env.GOOGLE_CLIENT_SECRET;
-delete process.env.NEXT_RUNTIME;
+for (const name of ["BETTER_AUTH_SECRET", "BETTER_AUTH_URL", "VERCEL_CONNECT_GOOGLE", "VERCEL_OIDC_TOKEN", "VERCEL_OIDC_TOKEN_FILE", "VERCEL_ENV", "NEXT_RUNTIME"]) {
+  delete process.env[name];
+}
 // Unique per run, so a real Postgres that already holds an owner from an
 // earlier run is detected rather than silently reused.
 const RUN = Date.now().toString(36);
@@ -88,94 +88,85 @@ async function productionChild() {
 }
 
 /**
- * Child mode: the OAuth proxy end to end, through Better Auth's real handler
- * and our own getAuth(). Three deployments, each its own instance and PGlite
- * database: the fixed address previews send Google to, a preview, and
- * production once it is the fixed address. Only Google's token endpoint is
- * stubbed. A forged hand-back is one built with nothing but
- * OAUTH_PROXY_SECRET, the way anyone holding the preview environment could.
+ * Child mode: Google sign-in through Vercel Connect end to end, through
+ * Better Auth's real handler and our own getAuth(). Two deployments, each
+ * its own instance and PGlite database: a preview and production. Only
+ * Connect's token and userinfo endpoints are stubbed, and the Vercel OIDC
+ * token is a fixed fake, so nothing reaches the network.
  */
-async function proxyChild() {
-  const { hkdfSync } = await import("node:crypto");
+async function connectChild() {
   const assert = (cond: unknown, msg: string) => {
     if (!cond) throw new Error(`ASSERT FAILED: ${msg}`);
     console.log(`ok - ${msg}`);
   };
-  const FIXED = "https://meals-git-epic-accounts-fam.vercel.app";
+  const CONNECTOR = "oauth/meals-google-check";
   const PREVIEW_HOST = "meals-git-feature-fam.vercel.app";
-  const PREVIEW = `https://${PREVIEW_HOST}`;
-  const PROD = "https://meals.example.com";
-  const PROXY_SECRET = "check-auth-proxy-secret-0123456789abcdef";
+  const PREVIEW_DEPLOYMENT_HOST = "meals-abc123-fam.vercel.app";
+  const PROD_HOST = "meals.example.com";
+  const b64 = (o: object) => Buffer.from(JSON.stringify(o)).toString("base64url");
+  const OIDC = `${b64({ alg: "RS256" })}.${b64({ owner_id: "team_check", project_id: "prj_check", environment: "preview", exp: Math.floor(Date.now() / 1000) + 3600 })}.sig`;
   const preview = {
     NODE_ENV: "production",
     BETTER_AUTH_SECRET: "check-auth-preview-secret-0123456789ab",
-    GOOGLE_CLIENT_ID: "client.apps.googleusercontent.com",
-    GOOGLE_CLIENT_SECRET: "client-secret",
+    VERCEL_CONNECT_GOOGLE: CONNECTOR,
+    VERCEL_OIDC_TOKEN: OIDC,
     OWNER_EMAIL,
-    BETTER_AUTH_URL: FIXED,
-    OAUTH_PROXY_URL: FIXED,
-    OAUTH_PROXY_SECRET: PROXY_SECRET,
-    OAUTH_PROXY_PREVIEW_PATTERN: "https://meals-*-fam.vercel.app",
     VERCEL_ENV: "preview",
-    VERCEL_URL: "meals-abc123-fam.vercel.app",
+    VERCEL_URL: PREVIEW_DEPLOYMENT_HOST,
     VERCEL_BRANCH_URL: PREVIEW_HOST,
+    BETTER_AUTH_URL: undefined,
+    VERCEL_PROJECT_PRODUCTION_URL: "meals-fam.vercel.app",
   };
   const deployments = {
     preview,
-    fixed: { ...preview, VERCEL_URL: "meals-fix123-fam.vercel.app", VERCEL_BRANCH_URL: new URL(FIXED).host },
     production: {
       ...preview,
       BETTER_AUTH_SECRET: "check-auth-production-secret-0123456789",
-      BETTER_AUTH_URL: PROD,
-      // Set by mistake: production must ignore every OAUTH_PROXY_* variable.
-      OAUTH_PROXY_URL: FIXED,
+      BETTER_AUTH_URL: `https://${PROD_HOST}`,
       VERCEL_ENV: "production",
       VERCEL_URL: "meals-prd123-fam.vercel.app",
       VERCEL_BRANCH_URL: "meals-git-main-fam.vercel.app",
     },
   };
   type Name = keyof typeof deployments;
-  const applyEnv = (name: Name) => Object.assign(process.env, deployments[name]);
+  const applyEnv = (name: Name) => {
+    for (const [key, value] of Object.entries(deployments[name])) {
+      if (value === undefined) delete process.env[key];
+      else process.env[key] = value;
+    }
+  };
 
-  const { getAuth, oauthProxyRole } = await import("@/lib/auth");
+  const { getAuth } = await import("@/lib/auth");
   const { getDb, schema } = await import("@/db");
-  const { symmetricEncrypt, symmetricDecrypt } = await import("better-auth/crypto");
+  const family = await import("@/lib/family");
+  const { eq } = await import("drizzle-orm");
 
-  assert(oauthProxyRole(deployments.fixed) === "fixed", "proxy role: the fixed deployment (VERCEL_BRANCH_URL is the proxy) is fixed");
-  assert(oauthProxyRole(deployments.preview) === "receiver", "proxy role: a preview is a receiver");
-  assert(
-    oauthProxyRole(deployments.production) === "production" &&
-      oauthProxyRole({ ...deployments.production, OAUTH_PROXY_URL: PROD, VERCEL_BRANCH_URL: new URL(PROD).host }) === "production" &&
-      oauthProxyRole({ VERCEL_ENV: "production" }) === "production",
-    "proxy role: production is always production, whatever OAUTH_PROXY_* says",
-  );
-  assert(
-    oauthProxyRole({ ...preview, OAUTH_PROXY_SECRET: undefined }) === "off" &&
-      oauthProxyRole({ ...preview, OAUTH_PROXY_SECRET: preview.BETTER_AUTH_SECRET }) === "off" &&
-      oauthProxyRole({ ...preview, OAUTH_PROXY_URL: undefined }) === "off",
-    "proxy role: off without OAUTH_PROXY_URL, without OAUTH_PROXY_SECRET, or with it equal to BETTER_AUTH_SECRET",
-  );
-
-  // Google: the code is base64url JSON {email, nonce}, chosen below.
-  const realFetch = globalThis.fetch;
-  let tokenExchanges = 0;
+  // Connect: the code is base64url JSON of the profile userinfo returns, or
+  // "fail" for an exchange Connect refuses.
+  const VENDOR_DETAIL = "vendor-detail-that-must-not-be-logged";
+  const tokenRequests: { authorization: string | null; body: URLSearchParams }[] = [];
   globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
     const url = typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
-    if (!url.startsWith("https://oauth2.googleapis.com/token")) return realFetch(input, init);
-    tokenExchanges++;
-    const code = new URLSearchParams(String(init?.body)).get("code") ?? "";
-    const { email, nonce } = JSON.parse(Buffer.from(code, "base64url").toString());
-    const b64 = (o: object) => Buffer.from(JSON.stringify(o)).toString("base64url");
-    const now = Math.floor(Date.now() / 1000);
-    const claims = { iss: "https://accounts.google.com", aud: preview.GOOGLE_CLIENT_ID, sub: `sub-${email}`, email, email_verified: true, name: "Test", nonce, iat: now, exp: now + 3600 };
-    const body = { access_token: "at", id_token: `${b64({ alg: "RS256" })}.${b64(claims)}.sig`, expires_in: 3600, token_type: "Bearer" };
-    return new Response(JSON.stringify(body), { headers: { "content-type": "application/json" } });
+    const json = (body: object, status = 200) =>
+      new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json" } });
+    if (url === "https://connect.vercel.com/oauth/token") {
+      const body = new URLSearchParams(String(init?.body));
+      tokenRequests.push({ authorization: new Headers(init?.headers).get("authorization"), body });
+      const code = body.get("code") ?? "";
+      if (code === "fail") return json({ error: { code: "invalid_grant", message: "refused" }, vendor: { detail: VENDOR_DETAIL } }, 400);
+      return json({ access_token: `at.${code}`, refresh_token: `rt.${code}`, token_type: "Bearer", expires_in: 3600 });
+    }
+    if (url === "https://connect.vercel.com/oauth/userinfo") {
+      const token = new Headers(init?.headers).get("authorization")?.replace(/^Bearer at\./, "") ?? "";
+      return json(JSON.parse(Buffer.from(token, "base64url").toString()));
+    }
+    throw new Error(`unexpected network call in checks: ${url}`);
   }) as typeof fetch;
 
   const instances = {} as Record<Name, { auth: Awaited<ReturnType<typeof getAuth>>; db: Awaited<ReturnType<typeof getDb>> }>;
   for (const name of Object.keys(deployments) as Name[]) {
     applyEnv(name);
-    const dir = fs.mkdtempSync(path.join(os.tmpdir(), `meals-auth-proxy-${name}-`));
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), `meals-auth-connect-${name}-`));
     process.on("exit", () => fs.rmSync(dir, { recursive: true, force: true }));
     process.env.PGLITE_DATA_DIR = dir;
     globalThis.__mealsDb = undefined;
@@ -187,9 +178,10 @@ async function proxyChild() {
   const jars = new Map<string, Map<string, string>>();
   const call = async (name: Name, url: string, init: RequestInit = {}, browser = "person") => {
     applyEnv(name);
-    const host = `${browser}|${new URL(url).host}`;
-    const jar = jars.get(host) ?? new Map<string, string>();
+    const key = `${browser}|${new URL(url).host}`;
+    const jar = jars.get(key) ?? new Map<string, string>();
     const headers = new Headers(init.headers);
+    headers.set("host", new URL(url).host);
     if (jar.size) headers.set("cookie", [...jar].map(([k, v]) => `${k}=${v}`).join("; "));
     const res = await instances[name].auth.handler(new Request(url, { ...init, headers, redirect: "manual" }));
     for (const c of res.headers.getSetCookie()) {
@@ -198,214 +190,181 @@ async function proxyChild() {
       if (/max-age=0/i.test(c)) jar.delete(pair.slice(0, i));
       else jar.set(pair.slice(0, i), pair.slice(i + 1));
     }
-    jars.set(host, jar);
+    jars.set(key, jar);
     return res;
   };
-  const startSignIn = async (name: Name, base: string, next = "/", browser = "person") => {
-    const res = await call(name, `${base}/api/auth/sign-in/social`, {
+  const startSignIn = (name: Name, host: string, browser = "person") => {
+    const base = `https://${host}`;
+    return call(name, `${base}/api/auth/sign-in/social`, {
       method: "POST",
       headers: { "content-type": "application/json", origin: base },
-      body: JSON.stringify({ provider: "google", callbackURL: `${base}${next}`, errorCallbackURL: `${base}/sign-in` }),
+      body: JSON.stringify({ provider: "google", callbackURL: `${base}/plan`, errorCallbackURL: `${base}/sign-in` }),
     }, browser);
-    return new URL(((await res.json()) as { url: string }).url);
   };
-  const googleReturns = (google: URL, email: string) => {
-    const code = Buffer.from(JSON.stringify({ email, nonce: google.searchParams.get("nonce") })).toString("base64url");
-    return `${google.searchParams.get("redirect_uri")}?code=${code}&state=${encodeURIComponent(google.searchParams.get("state")!)}`;
+  const authorizeURL = async (name: Name, host: string, browser = "person") =>
+    new URL(((await (await startSignIn(name, host, browser)).json()) as { url: string }).url);
+  /** A whole sign-in: start it, then come back from Connect with `code`. Returns where it lands. */
+  const signIn = async (name: Name, host: string, profile: object | "fail", browser = "person") => {
+    const connect = await authorizeURL(name, host, browser);
+    const code = profile === "fail" ? "fail" : b64(profile);
+    const back = `${connect.searchParams.get("redirect_uri")}?code=${code}&state=${encodeURIComponent(connect.searchParams.get("state")!)}`;
+    const res = await call(name, back, {}, browser);
+    return res.headers.get("location") ?? `(status ${res.status})`;
   };
-  const countRows = async (name: Name) => ({
-    users: (await instances[name].db.select().from(schema.user)).length,
-    sessions: (await instances[name].db.select().from(schema.session)).length,
-  });
+  const profile = (email: string, sub: string, extra: object = { email_verified: true }) => ({ sub, email, name: "Test", ...extra });
+  const users = async (email: string) =>
+    instances.preview.db.select().from(schema.user).where(eq(schema.user.email, email));
 
-  // A normal preview sign-in goes through the fixed deployment and back.
-  const google = await startSignIn("preview", PREVIEW, "/plan");
+  // ---- Exactly one Google provider, Connect's -----------------------------
+  const ctx = await instances.preview.auth.$context;
+  const googles = ctx.socialProviders.filter((p) => p.id === "google");
   assert(
-    google.searchParams.get("redirect_uri") === `${FIXED}/api/auth/callback/google`,
-    "a preview sends Google to the fixed address",
+    googles.length === 1 && !("socialProviders" in ctx.options),
+    "the only `google` provider is Connect's generic one; no built-in Google provider is configured",
   );
-  const handBack = (await call("fixed", googleReturns(google, OWNER_EMAIL))).headers.get("location") ?? "";
-  assert(handBack.startsWith(`${PREVIEW}/api/auth/callback/google/oauth-proxy?`), "the fixed deployment hands the sign-in back to the preview");
-  // The hand-back is bound to the browser that started sign-in: opened in a
-  // browser with no cookies, or in one holding the state cookie of its own
-  // sign-in, it is refused and signs no one in.
-  const elsewhere = await call("preview", handBack, {}, "other");
-  await startSignIn("preview", PREVIEW, "/", "attacker");
-  const attacker = await call("preview", handBack, {}, "attacker");
-  for (const [label, res] of [["a browser with no cookies", elsewhere], ["a browser with its own sign-in's state cookie", attacker]] as const) {
+
+  // ---- The authorize step, on each of the preview's own addresses ----------
+  for (const host of [PREVIEW_HOST, PREVIEW_DEPLOYMENT_HOST]) {
+    const connect = await authorizeURL("preview", host);
     assert(
-      res.headers.get("location") === "/sign-in?error=state_mismatch" &&
-        !res.headers.getSetCookie().some((c) => c.includes("session_token")),
-      `the hand-back opened in ${label} is refused (${res.headers.get("location")})`,
+      connect.origin + connect.pathname === "https://connect.vercel.com/oauth/authorize" &&
+        connect.searchParams.get("client_id") === CONNECTOR &&
+        connect.searchParams.get("code_challenge_method") === "S256" &&
+        Boolean(connect.searchParams.get("code_challenge")) &&
+        connect.searchParams.get("redirect_uri") === `https://${host}/api/auth/callback/google`,
+      `sign-in started on ${host} goes to Connect with the connector, PKCE and a callback on ${host} itself`,
     );
   }
-  assert((await countRows("preview")).sessions === 0, "and no session was created");
-  const done = await call("preview", handBack);
-  assert(done.headers.get("location") === `${PREVIEW}/plan`, `the preview completes the sign-in (${done.headers.get("location")})`);
-  assert((await countRows("preview")).sessions === 1 && (await countRows("fixed")).users === 0, "the session is on the preview; the fixed deployment created nothing");
-
-  // Forged hand-backs: a Google profile sealed with OAUTH_PROXY_SECRET alone.
-  const proxyKey = (purpose: string) =>
-    Buffer.from(
-      hkdfSync("sha256", PROXY_SECRET, "better-auth:oauth-encryption:v1", `better-auth:${purpose}:v1`, 32),
-    ).toString("hex");
-  const forge = async (base: string, state: string, apiPath: string, sub = "sub-forged") => {
-    const payload = {
-      userInfo: { id: sub, email: OWNER_EMAIL, name: "Forged", emailVerified: true },
-      account: { providerId: "google", accountId: sub, accessToken: "x" },
-      state,
-      callbackURL: `${base}/`,
-      timestamp: Date.now(),
-    };
-    const profile = await symmetricEncrypt({ key: proxyKey("oauth-proxy-profile"), data: JSON.stringify(payload) });
-    return `${base}/api/auth${apiPath}?callbackURL=${encodeURIComponent(`${base}/`)}&profile=${encodeURIComponent(profile)}`;
-  };
-  // The state a deployment issued for a sign-in, unsealed from the package.
-  const stateOf = async (google: URL) => {
-    const sealed = google.searchParams.get("state")!;
-    try {
-      return JSON.parse(await symmetricDecrypt({ key: proxyKey("oauth-proxy-package"), data: sealed })).state as string;
-    } catch {
-      return sealed; // not proxied: the raw state
-    }
-  };
-
-  // The forgery is otherwise valid: a preview accepts it in the browser that
-  // started the sign-in, when it names the owner's own Google account. With
-  // another Google account for the owner's email it is refused, since
-  // implicit linking is off. (Accepted risk: whoever holds the preview
-  // environment can sign in to a preview's own database, never production's.)
-  const forgedOtherSub = await call("preview", await forge(PREVIEW, await stateOf(await startSignIn("preview", PREVIEW)), "/callback/google/oauth-proxy"));
+  const scoped = await authorizeURL("preview", PREVIEW_HOST);
   assert(
-    (forgedOtherSub.headers.get("location") ?? "").includes("error=account_not_linked"),
-    `a preview refuses a hand-back for the owner's email from another Google account (${forgedOtherSub.headers.get("location")})`,
+    scoped.searchParams.get("teamId") === "team_check" &&
+      scoped.searchParams.get("projectId") === "prj_check" &&
+      scoped.searchParams.get("environment") === "preview",
+    "the authorize step names this deployment's team, project and environment from its OIDC token",
   );
-  const previewForged = await call(
-    "preview",
-    await forge(PREVIEW, await stateOf(await startSignIn("preview", PREVIEW)), "/callback/google/oauth-proxy", `sub-${OWNER_EMAIL}`),
-  );
-  assert(previewForged.headers.get("location") === `${PREVIEW}/`, "a hand-back forged with the proxy secret is otherwise valid (a preview accepts it)");
 
-  for (const [name, base] of [["fixed", FIXED], ["production", PROD]] as [Name, string][]) {
-    for (const apiPath of ["/callback/google/oauth-proxy", "/oauth-proxy-callback"]) {
-      const state = await stateOf(await startSignIn(name, base));
-      const before = await countRows(name);
-      const res = await call(name, await forge(base, state, apiPath));
-      const after = await countRows(name);
-      // The fixed preview refuses it; production has no such route at all.
-      const refused =
-        name === "production"
-          ? res.status === 404 || res.headers.get("location") === "/sign-in?error=proxy_hand_back_refused"
-          : res.headers.get("location") === "/sign-in?error=proxy_hand_back_refused";
-      assert(
-        refused && after.users === before.users && after.sessions === before.sessions &&
-          !res.headers.getSetCookie().some((c) => c.includes("session_token")),
-        `${name} refuses a forged hand-back on ${apiPath} and signs no one in (${res.status} ${res.headers.get("location")})`,
-      );
+  // ---- Who gets in ---------------------------------------------------------
+  const ownerSub = "111111111111111111111";
+  const ownerLanding = await signIn("preview", PREVIEW_HOST, profile(OWNER_EMAIL, ownerSub));
+  const [owner] = await users(OWNER_EMAIL);
+  assert(
+    ownerLanding === `https://${PREVIEW_HOST}/plan` && owner?.role === "owner",
+    `OWNER_EMAIL signs in through Connect and becomes the owner (landed on ${ownerLanding})`,
+  );
+  const tokenRequest = tokenRequests.at(-1)!;
+  assert(
+    tokenRequest.authorization === `Basic ${btoa(`${encodeURIComponent(CONNECTOR)}:${encodeURIComponent(OIDC)}`)}` &&
+      Boolean(tokenRequest.body.get("code_verifier")) &&
+      tokenRequest.body.get("redirect_uri") === `https://${PREVIEW_HOST}/api/auth/callback/google`,
+    "the code exchange authenticates with the connector and OIDC token, and sends the code verifier and the same callback",
+  );
+  const [ownerAccount] = await instances.preview.db.select().from(schema.account).where(eq(schema.account.userId, owner.id));
+  assert(
+    ownerAccount?.providerId === "google" && ownerAccount.accountId === ownerSub,
+    "the account row keeps the provider id `google` and Google's `sub` as its id",
+  );
+  assert(
+    Boolean(ownerAccount.accessToken) &&
+      !ownerAccount.accessToken!.startsWith("at.") &&
+      Boolean(ownerAccount.refreshToken) &&
+      !ownerAccount.refreshToken!.startsWith("rt."),
+    "the stored Connect tokens are encrypted, not what Connect returned",
+  );
+
+  const again = await signIn("preview", PREVIEW_DEPLOYMENT_HOST, profile(OWNER_EMAIL, ownerSub), "second-browser");
+  assert(
+    again === `https://${PREVIEW_DEPLOYMENT_HOST}/plan` &&
+      (await users(OWNER_EMAIL)).length === 1 &&
+      (await instances.preview.db.select().from(schema.account).where(eq(schema.account.userId, owner.id))).length === 1,
+    `the same Google account signing in again, on the per-deployment address, reaches the same account (landed on ${again})`,
+  );
+
+  const memberEmail = `member-${RUN}@example.com`;
+  await family.inviteMember({ id: owner.id }, { name: "Member", email: memberEmail }, instances.preview.db);
+  const memberLanding = await signIn("preview", PREVIEW_HOST, profile(memberEmail, "222222222222222222222"), "member");
+  assert(
+    memberLanding === `https://${PREVIEW_HOST}/plan` && (await users(memberEmail))[0]?.role === "member",
+    `an invited account becomes a Member (landed on ${memberLanding})`,
+  );
+
+  const refusedWith = (landing: string) => new URL(landing).searchParams.get("error");
+  const strangerEmail = `stranger-${RUN}@example.com`;
+  const stranger = await signIn("preview", PREVIEW_HOST, profile(strangerEmail, "333333333333333333333"), "stranger");
+  assert(
+    refusedWith(stranger) === "NOT_INVITED" && (await users(strangerEmail)).length === 0,
+    `an uninvited account is refused with NOT_INVITED and gets no row (${stranger})`,
+  );
+
+  for (const [label, extra] of [
+    ["false", { email_verified: false }],
+    ["missing", {}],
+  ] as const) {
+    const unverifiedEmail = `unverified-${label}-${RUN}@example.com`;
+    await family.inviteMember({ id: owner.id }, { name: "Unverified", email: unverifiedEmail }, instances.preview.db);
+    const landing = await signIn("preview", PREVIEW_HOST, profile(unverifiedEmail, `44444444444444444444${label.length}`, extra), `unverified-${label}`);
+    assert(
+      refusedWith(landing) === "EMAIL_NOT_VERIFIED" && (await users(unverifiedEmail)).length === 0,
+      `email_verified ${label} is refused with EMAIL_NOT_VERIFIED and gets no row (${landing})`,
+    );
+  }
+
+  const otherSub = await signIn("preview", PREVIEW_HOST, profile(memberEmail, "555555555555555555555"), "impostor");
+  assert(
+    refusedWith(otherSub) === "account_not_linked",
+    `an existing member's email from a different Google account is refused with account_not_linked (${otherSub})`,
+  );
+
+  // ---- A failed exchange: a fixed code for the sign-in page, no vendor detail in the logs
+  const logged: string[] = [];
+  const consoleMethods = ["log", "info", "warn", "error", "debug"] as const;
+  const saved = consoleMethods.map((m) => console[m]);
+  for (const m of consoleMethods) console[m] = (...args: unknown[]) => void logged.push(args.map((a) => (a instanceof Error ? `${a.message} ${JSON.stringify(a)}` : JSON.stringify(a))).join(" "));
+  const failed = await signIn("preview", PREVIEW_HOST, "fail", "failing");
+  consoleMethods.forEach((m, i) => (console[m] = saved[i]));
+  assert(
+    refusedWith(failed) === "invalid_code" && logged.some((line) => line.includes("invalid_grant")) && !logged.some((line) => line.includes(VENDOR_DETAIL)),
+    `a code exchange Connect refuses comes back with invalid_code, logging its code but never its vendor detail (${failed})`,
+  );
+
+  // ---- Hosts -----------------------------------------------------------------
+  const foreign = await startSignIn("preview", "evil.example").then(
+    (res) => res.status,
+    () => "threw",
+  );
+  assert(foreign === "threw" || (typeof foreign === "number" && foreign >= 400), `sign-in started on a host outside the preview's own is refused (${foreign})`);
+
+  const production = await authorizeURL("production", PROD_HOST);
+  assert(
+    production.searchParams.get("redirect_uri") === `https://${PROD_HOST}/api/auth/callback/google`,
+    "production's sign-in starts on BETTER_AUTH_URL's host with a callback there",
+  );
+  for (const host of [PREVIEW_HOST, "meals-prd123-fam.vercel.app", "evil.example"]) {
+    const res = await startSignIn("production", host).then(
+      (r) => r.status,
+      () => "threw",
+    );
+    assert(res === "threw" || (typeof res === "number" && res >= 400), `production refuses a sign-in started on ${host} (${res})`);
+  }
+
+  // ---- Refused routes --------------------------------------------------------
+  const idToken = await call("preview", `https://${PREVIEW_HOST}/api/auth/sign-in/social`, {
+    method: "POST",
+    headers: { "content-type": "application/json", origin: `https://${PREVIEW_HOST}` },
+    body: JSON.stringify({ provider: "google", idToken: { token: `${b64({ alg: "RS256" })}.${b64({ sub: "x", email: OWNER_EMAIL, email_verified: true })}.sig` } }),
+  }, "id-token");
+  assert(
+    idToken.status >= 400 && !idToken.headers.getSetCookie().some((c) => c.includes("session_token")),
+    `ID-token sign-in is refused (${idToken.status})`,
+  );
+  for (const name of Object.keys(deployments) as Name[]) {
+    const host = name === "production" ? PROD_HOST : PREVIEW_HOST;
+    for (const handBack of ["/api/auth/callback/google/oauth-proxy", "/api/auth/oauth-proxy-callback"]) {
+      const res = await call(name, `https://${host}${handBack}?profile=x`, {}, "hand-back");
+      assert(res.status === 404, `${name}: the old OAuth proxy hand-back ${handBack} answers 404 (${res.status})`);
     }
   }
 
-  // Production never runs the proxy, even with OAUTH_PROXY_* set: the plugin
-  // is not loaded, only the hand-back refusal (a second layer) is, and it
-  // trusts no proxy origin.
-  {
-    const prodCtx = await instances.production.auth.$context;
-    const ids = (prodCtx.options.plugins ?? []).map((plugin) => plugin.id);
-    assert(
-      !ids.includes("oauth-proxy") && ids.includes("meals-refuse-oauth-proxy-hand-back") && !ids.includes("meals-guard-oauth-proxy-destinations"),
-      `production with OAUTH_PROXY_* set loads no oAuthProxy, only the hand-back refusal (${ids.join(", ")})`,
-    );
-    assert(!prodCtx.isTrustedOrigin(FIXED), "production does not trust the proxy's address");
-    const own = await startSignIn("production", PROD, "/plan");
-    assert(
-      own.searchParams.get("redirect_uri") === `${PROD}/api/auth/callback/google` && (own.searchParams.get("state") ?? "").length <= 64,
-      "production's Google sign-in goes straight back to production, unproxied",
-    );
-  }
-
-  // A state package sealed with the proxy secret for a foreign destination,
-  // with the attacker's own PKCE verifier: the fixed deployment and
-  // production refuse it before exchanging the code with Google, so no
-  // profile is sealed or sent anywhere. Also for a foreign error address.
-  const forgePackage = async (callbackURL: string, errorURL?: string) => {
-    const oauthState = `forged-${Math.random().toString(36).slice(2)}`;
-    const stateData = { callbackURL, errorURL, codeVerifier: "attacker-chosen-verifier-0123456789abcdef0123", expiresAt: Date.now() + 600_000, oauthState };
-    const stateCookie = await symmetricEncrypt({ key: proxyKey("oauth-proxy-state"), data: JSON.stringify(stateData) });
-    return symmetricEncrypt({ key: proxyKey("oauth-proxy-package"), data: JSON.stringify({ state: oauthState, stateCookie, isOAuthProxy: true }) });
-  };
-  const evilHandBack = "https://evil.example/api/auth/callback/google/oauth-proxy?callbackURL=%2F";
-  const legitHandBack = `${PREVIEW}/api/auth/callback/google/oauth-proxy?callbackURL=%2F`;
-  for (const [name, base] of [["fixed", FIXED], ["production", PROD]] as [Name, string][]) {
-    for (const [label, pkg] of [
-      ["a foreign destination", await forgePackage(evilHandBack)],
-      ["a look-alike destination", await forgePackage("https://meals-x.evil.example-fam.vercel.app/api/auth/callback/google/oauth-proxy")],
-      ["a foreign error address", await forgePackage(legitHandBack, "https://evil.example/err")],
-    ] as const) {
-      const exchangesBefore = tokenExchanges;
-      const code = Buffer.from(JSON.stringify({ email: OWNER_EMAIL, nonce: "" })).toString("base64url");
-      const res = await call(name, `${base}/api/auth/callback/google?code=${code}&state=${encodeURIComponent(pkg)}`);
-      const location = res.headers.get("location") ?? "";
-      // The fixed preview refuses the destination; production, with no proxy,
-      // sees an unknown state. Either way nothing goes to Google or anywhere else.
-      const refused =
-        name === "production"
-          ? location.startsWith("/sign-in?error=") || location.startsWith(`${PROD}/sign-in?error=`)
-          : location === "/sign-in?error=proxy_destination_refused";
-      assert(
-        refused && !location.includes("evil") && !location.includes("profile=") && tokenExchanges === exchangesBefore,
-        `${name} refuses a proxied sign-in for ${label}, before any Google exchange (${res.status} ${location})`,
-      );
-    }
-  }
-  // A matching preview destination is still served: the forged package above
-  // is refused only for its destination. (The full preview flow, through the
-  // real browser state, is checked at the top.)
-  {
-    const code = Buffer.from(JSON.stringify({ email: OWNER_EMAIL, nonce: "" })).toString("base64url");
-    const res = await call("fixed", `${FIXED}/api/auth/callback/google?code=${code}&state=${encodeURIComponent(await forgePackage(legitHandBack))}`);
-    assert(
-      (res.headers.get("location") ?? "").startsWith(`${PREVIEW}/api/auth/callback/google/oauth-proxy?`),
-      "the fixed deployment still hands back to a preview matching OAUTH_PROXY_PREVIEW_PATTERN",
-    );
-  }
-  // With no preview pattern, the fixed deployment hands back nowhere else.
-  {
-    applyEnv("fixed");
-    delete process.env.OAUTH_PROXY_PREVIEW_PATTERN;
-    const { proxyDestinationAllowed } = await import("@/lib/auth");
-    assert(
-      !proxyDestinationAllowed(legitHandBack, process.env) && proxyDestinationAllowed(`${FIXED}/x`, process.env),
-      "with OAUTH_PROXY_PREVIEW_PATTERN unset, only the fixed deployment itself is a destination",
-    );
-    process.env.OAUTH_PROXY_PREVIEW_PATTERN = preview.OAUTH_PROXY_PREVIEW_PATTERN;
-  }
-
-  // Google ID-token sign-in is off everywhere.
-  for (const [name, base] of [["preview", PREVIEW], ["fixed", FIXED], ["production", PROD]] as [Name, string][]) {
-    const b64 = (o: object) => Buffer.from(JSON.stringify(o)).toString("base64url");
-    const idToken = `${b64({ alg: "RS256", kid: "k" })}.${b64({ iss: "https://accounts.google.com", aud: preview.GOOGLE_CLIENT_ID, sub: `sub-${OWNER_EMAIL}`, email: OWNER_EMAIL, email_verified: true })}.sig`;
-    const res = await call(name, `${base}/api/auth/sign-in/social`, {
-      method: "POST",
-      headers: { "content-type": "application/json", origin: base },
-      body: JSON.stringify({ provider: "google", idToken: { token: idToken } }),
-    }, "idtoken");
-    const body = (await res.json().catch(() => null)) as { code?: string } | null;
-    assert(
-      res.status === 404 && body?.code === "ID_TOKEN_NOT_SUPPORTED" && !res.headers.getSetCookie().some((c) => c.includes("session_token")),
-      `${name}: Google ID-token sign-in is refused (${res.status} ${body?.code})`,
-    );
-  }
-
-  // Each deployment's own sign-in still goes straight through.
-  for (const [name, base] of [["fixed", FIXED], ["production", PROD]] as [Name, string][]) {
-    const own = await startSignIn(name, base);
-    assert(own.searchParams.get("redirect_uri") === `${base}/api/auth/callback/google`, `${name}'s own sign-in is not proxied`);
-    const res = await call(name, googleReturns(own, OWNER_EMAIL));
-    assert(res.headers.get("location") === `${base}/` && (await countRows(name)).sessions === 1, `${name}'s own sign-in completes there`);
-  }
-
-  globalThis.fetch = realFetch;
-  console.log("OAuth proxy checks passed");
+  console.log("Vercel Connect sign-in checks passed");
   process.exit(0);
 }
 
@@ -424,7 +383,7 @@ async function main() {
     await client.end();
   }
   console.log(`database: ${realUrl ? "Postgres server (postgres-js)" : "embedded PGlite"}`);
-  const { getAuth, googleConfig, SESSION_MAX_AGE_SECONDS } = await import("@/lib/auth");
+  const { getAuth, SESSION_MAX_AGE_SECONDS } = await import("@/lib/auth");
   const family = await import("@/lib/family");
   const { getDb, schema } = await import("@/db");
   const { eq, like, sql } = await import("drizzle-orm");
@@ -441,7 +400,10 @@ async function main() {
 
   const auth = await getAuth();
   assert((await getAuth()) === auth, "getAuth() returns the same instance on a second call");
-  assert(googleConfig() === null, "Google is off when its client id and secret are unset");
+  assert(
+    !(await auth.$context).socialProviders.some((p) => p.id === "google"),
+    "Google sign-in is off when VERCEL_CONNECT_GOOGLE is unset",
+  );
 
   const ok = await auth.handler(new Request("http://localhost:3000/api/auth/ok"));
   assert(ok.status === 200, "GET /api/auth/ok answers 200 through the handler");
@@ -830,7 +792,7 @@ async function main() {
       apply(saved);
     }
   };
-  const google = { GOOGLE_CLIENT_ID: "check-id", GOOGLE_CLIENT_SECRET: "check-secret" };
+  const google = { VERCEL_CONNECT_GOOGLE: "oauth/check-connector" };
   const signInMode = <T>(fn: () => Promise<T>) => withEnv(google, fn);
   /** Production with Google but no BETTER_AUTH_SECRET: gateMode is "closed". */
   const closedMode = <T>(fn: () => Promise<T>) =>
@@ -838,14 +800,14 @@ async function main() {
   const callProxy = (pathname: string, cookieHeader?: string) =>
     proxy(
       new NextRequest(`http://localhost:3000${pathname}`, {
-        headers: cookieHeader ? { cookie: cookieHeader } : {},
+        headers: cookieHeader ? { cookie: cookieHeader, host: "localhost:3000" } : { host: "localhost:3000" },
       }),
     );
   const throughProxy = (pathname: string, cookieHeader?: string) =>
     signInMode(() =>
       proxy(
         new NextRequest(`http://localhost:3000${pathname}`, {
-          headers: cookieHeader ? { cookie: cookieHeader } : {},
+          headers: cookieHeader ? { cookie: cookieHeader, host: "localhost:3000" } : { host: "localhost:3000" },
         }),
       ),
     );
@@ -891,7 +853,7 @@ async function main() {
   const closedApi = outcomeOf(await closedMode(() => callProxy("/api/import", cookie)));
   assert(closedApi === "401", `proxy: closed mode answers 401 to /api/* even with a valid cookie (got ${closedApi})`);
   assert(
-    (await closedMode(() => memberForRequest(new Headers({ cookie })))) === null,
+    (await closedMode(() => memberForRequest(new Headers({ cookie, host: "localhost:3000" })))) === null,
     "memberForRequest returns null in closed mode, even for a valid cookie",
   );
 
@@ -923,13 +885,13 @@ async function main() {
     "proxy: a session renewed less than a day ago sets no cookie",
   );
 
-  const viaProxy = await signInMode(() => memberForRequest(new Headers({ cookie })));
+  const viaProxy = await signInMode(() => memberForRequest(new Headers({ cookie, host: "localhost:3000" })));
   assert(
     viaProxy?.id === member.id && viaProxy.role === "member" && viaProxy.email === email,
     "memberForRequest returns the member's id, name, email and role",
   );
   assert(
-    (await signInMode(() => memberForRequest(new Headers({ cookie: forged })))) === null,
+    (await signInMode(() => memberForRequest(new Headers({ cookie: forged, host: "localhost:3000" })))) === null,
     "memberForRequest returns null for a forged cookie",
   );
 
@@ -1038,114 +1000,31 @@ async function main() {
   await db.delete(schema.family);
   await db.delete(schema.user).where(like(schema.user.email, `%-${RUN}@example.com`));
 
-  // ---- Trusted origins: this project's own, nothing wider ------------------
-  const { trustedOrigins } = await import("@/lib/auth");
-  const previewEnv = {
-    NODE_ENV: "production",
-    VERCEL_ENV: "preview",
-    VERCEL_URL: "meals-abc123-fam.vercel.app",
-    VERCEL_BRANCH_URL: "meals-git-feature-fam.vercel.app",
-    OAUTH_PROXY_URL: "https://meals-git-epic-accounts-fam.vercel.app/",
-  };
-  const previewTrusted = trustedOrigins(previewEnv);
-  assert(
-    JSON.stringify([...previewTrusted].sort()) ===
-      JSON.stringify(
-        [
-          "https://meals-abc123-fam.vercel.app",
-          "https://meals-git-feature-fam.vercel.app",
-          "https://meals-git-epic-accounts-fam.vercel.app",
-        ].sort(),
-      ),
-    `a preview trusts exactly its own two addresses and the proxy (${previewTrusted.join(", ")})`,
-  );
-  const trustedCases: [string, Record<string, string | undefined>][] = [
-    ["a preview", previewEnv],
-    ["production", { NODE_ENV: "production", VERCEL_ENV: "production", VERCEL_URL: "meals-x-fam.vercel.app", VERCEL_BRANCH_URL: "meals-git-main-fam.vercel.app" }],
-    ["production with OAUTH_PROXY_URL set by mistake", { NODE_ENV: "production", VERCEL_ENV: "production", OAUTH_PROXY_URL: "https://meals-git-epic-accounts-fam.vercel.app" }],
-    ["development", { NODE_ENV: "development" }],
-    ["development on a Vercel preview env", { NODE_ENV: "development", VERCEL_ENV: "preview", VERCEL_URL: "x.vercel.app" }],
-  ];
-  for (const [label, env] of trustedCases) {
-    const origins = trustedOrigins(env);
-    const production = env.NODE_ENV === "production";
-    assert(
-      origins.every((o) => !o.includes("*") || (!production && /^http:\/\/(localhost|127\.0\.0\.1):\*$/.test(o))),
-      `${label}: no wildcard origin (so nothing like *.vercel.app), except localhost:* outside production (${origins.join(", ") || "none"})`,
-    );
-    assert(
-      origins.some((o) => /localhost|127\.0\.0\.1/.test(o)) === !production,
-      `${label}: localhost is trusted ${production ? "not at all" : "(development only)"}`,
-    );
-  }
-  assert(
-    trustedOrigins({ NODE_ENV: "production", VERCEL_ENV: "production", OAUTH_PROXY_URL: "https://meals-git-epic-accounts-fam.vercel.app" }).length === 0,
-    "production trusts no proxy address, even with OAUTH_PROXY_URL set",
-  );
-  assert(
-    trustedOrigins({ NODE_ENV: "production", VERCEL_ENV: "production", VERCEL_URL: "meals-x-fam.vercel.app" }).length === 0,
-    "production trusts nothing beyond BETTER_AUTH_URL when the proxy is off (not even its own per-deployment URL)",
-  );
+  // ---- Origins and the old proxy's paths --------------------------------------
   const trustCtx = await auth.$context;
   assert(
     !trustCtx.isTrustedOrigin("https://evil.vercel.app") && !trustCtx.isTrustedOrigin("https://anything.vercel.app/x"),
     "the running instance does not trust an arbitrary *.vercel.app address",
   );
-
-  // The fixed deployment's allowed hand-back destinations.
-  const { previewOriginPattern, proxyDestinationAllowed } = await import("@/lib/auth");
-  for (const bad of [
-    undefined,
-    "",
-    "https://*.vercel.app",
-    "https://meals-*.vercel.app",
-    "https://*-fam.vercel.app",
-    "http://meals-*-fam.vercel.app",
-    "https://meals-*-fam.vercel.app/",
-    "https://meals-*-fam.vercel.app:443",
-    "https://meals-*-*-fam.vercel.app",
-    "https://meals-fam.vercel.app",
-    "https://a.meals-*-fam.vercel.app",
-    "https://meals-*-fam",
-  ]) {
-    assert(previewOriginPattern({ OAUTH_PROXY_PREVIEW_PATTERN: bad }) === null, `preview pattern ${JSON.stringify(bad)} is refused`);
-  }
-  const patternEnv = {
-    BETTER_AUTH_URL: "https://meals-git-epic-accounts-fam.vercel.app",
-    OAUTH_PROXY_URL: "https://meals-git-epic-accounts-fam.vercel.app",
-    OAUTH_PROXY_PREVIEW_PATTERN: "https://meals-*-fam.vercel.app",
-  };
-  for (const good of ["https://meals-abc123-fam.vercel.app/api/auth/callback/google/oauth-proxy?x=1", "https://meals-git-feature-fam.vercel.app", "/sign-in", "https://meals-git-epic-accounts-fam.vercel.app/x"]) {
-    assert(proxyDestinationAllowed(good, patternEnv), `the fixed deployment may hand back to ${good}`);
-  }
-  for (const bad of [
-    "https://evil.example/x",
-    "https://meals-x.evil.example-fam.vercel.app",
-    "https://meals-abc-fam.vercel.app.evil.example",
-    "http://meals-abc-fam.vercel.app",
-    "https://other-abc-fam.vercel.app",
-    "https://user@meals-abc-fam.vercel.app",
-    "//evil.example",
-    "javascript:alert(1)",
-    "",
-  ]) {
-    assert(!proxyDestinationAllowed(bad, patternEnv), `the fixed deployment refuses to hand back to ${JSON.stringify(bad)}`);
+  for (const handBack of ["/api/auth/callback/google/oauth-proxy", "/api/auth/oauth-proxy-callback"]) {
+    const res = await auth.handler(new Request(`http://localhost:3000${handBack}?profile=x`));
+    assert(res.status === 404, `local: the old OAuth proxy hand-back ${handBack} answers 404 (${res.status})`);
   }
 
-  // The OAuth proxy end to end, in its own process (it needs three
-  // deployments, each with its own instance and database).
-  const proxyEnv: NodeJS.ProcessEnv = { ...process.env, CHECK_AUTH_PROXY_CHILD: "1" };
-  delete proxyEnv.PGLITE_DATA_DIR;
-  delete proxyEnv.CHECK_AUTH_DATABASE_URL;
-  const proxyRun = spawnSync(path.join(process.cwd(), "node_modules", ".bin", "tsx"), ["--tsconfig", "tsconfig.json", process.argv[1]], {
-    env: proxyEnv,
+  // Google sign-in through Vercel Connect end to end, in its own process (it
+  // needs two deployments, each with its own instance and database).
+  const connectEnv: NodeJS.ProcessEnv = { ...process.env, CHECK_AUTH_CONNECT_CHILD: "1" };
+  delete connectEnv.PGLITE_DATA_DIR;
+  delete connectEnv.CHECK_AUTH_DATABASE_URL;
+  const connectRun = spawnSync(path.join(process.cwd(), "node_modules", ".bin", "tsx"), ["--tsconfig", "tsconfig.json", process.argv[1]], {
+    env: connectEnv,
     encoding: "utf8",
   });
-  for (const line of proxyRun.stdout.split("\n").filter((l) => l.startsWith("ok - "))) console.log(`  (proxy) ${line}`);
+  for (const line of connectRun.stdout.split("\n").filter((l) => l.startsWith("ok - "))) console.log(`  (connect) ${line}`);
   assert(
-    proxyRun.status === 0,
-    `OAuth proxy: previews sign in through the fixed deployment; forged hand-backs are refused there and in production (child exit ${proxyRun.status}${
-      proxyRun.status === 0 ? "" : `: ${(proxyRun.stderr || proxyRun.stdout).trim().slice(-2000)}`
+    connectRun.status === 0,
+    `Vercel Connect: full sign-ins on a preview and production follow the family rules and each deployment's own hosts (child exit ${connectRun.status}${
+      connectRun.status === 0 ? "" : `: ${(connectRun.stderr || connectRun.stdout).trim().slice(-3000)}`
     })`,
   );
 
@@ -1175,7 +1054,7 @@ async function main() {
   process.exit(0);
 }
 
-(PRODUCTION_CHILD ? productionChild() : PROXY_CHILD ? proxyChild() : main()).catch((err) => {
+(PRODUCTION_CHILD ? productionChild() : CONNECT_CHILD ? connectChild() : main()).catch((err) => {
   console.error(err);
   process.exit(1);
 });

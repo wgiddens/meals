@@ -28,7 +28,7 @@ import { lookUpMember, type MemberLookup } from "@/lib/member";
  * Proxy runs on the Node.js runtime here, the default for this Next.js
  * version, so it can reach the database the same way pages do.
  *
- * Outside production with no Google client, everyone is the dev owner and
+ * Outside production with no Google connector, everyone is the dev owner and
  * nothing is redirected. In production with sign-in not configured, nothing
  * gets through, cookie or not (see gateMode()).
  */

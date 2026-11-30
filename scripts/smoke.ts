@@ -3,7 +3,8 @@
  * create recipes, plan a week, mark a supper cooked, rate and patch a recipe,
  * build a grocery list, add a manual item, check off and remove items by name,
  * rebuild and make sure checked state survives. Also the sign-in gate's pure
- * decisions (gateMode, devOwnerAllowed, safeReturnPath) and the dev owner.
+ * decisions (gateMode, devOwnerAllowed, authAllowedHosts, safeReturnPath) and
+ * the dev owner.
  *   npm run smoke
  */
 import fs from "node:fs";
@@ -42,7 +43,7 @@ async function main() {
   };
 
   // The sign-in return path must never point off-site, or back to sign-in.
-  const { safeReturnPath, gateMode, devOwnerAllowed } = await import("@/lib/gate");
+  const { safeReturnPath, gateMode, devOwnerAllowed, authAllowedHosts, authProtocol } = await import("@/lib/gate");
   for (const bad of [
     "//evil.example",
     "/\\evil.example",
@@ -61,18 +62,32 @@ async function main() {
 
   // Who is let in, decided from the environment alone. Production is checked
   // first: no sign-in configuration can make it reach the dev owner.
-  const google = { GOOGLE_CLIENT_ID: "id", GOOGLE_CLIENT_SECRET: "secret" };
+  const google = { VERCEL_CONNECT_GOOGLE: "oauth/meals-google" };
+  const production = {
+    NODE_ENV: "production",
+    VERCEL_ENV: "production",
+    BETTER_AUTH_URL: "https://meals.example",
+    VERCEL_PROJECT_PRODUCTION_URL: "meals-fam.vercel.app",
+    VERCEL_URL: "meals-prd123-fam.vercel.app",
+  };
   const gateCases: [Record<string, string | undefined>, string][] = [
     [{ NODE_ENV: "development" }, "dev-owner"],
     [{}, "dev-owner"],
-    [{ NODE_ENV: "test", GOOGLE_CLIENT_ID: "id" }, "dev-owner"],
-    [{ NODE_ENV: "development", GOOGLE_CLIENT_ID: " ", GOOGLE_CLIENT_SECRET: "secret" }, "dev-owner"],
+    [{ NODE_ENV: "test", VERCEL_CONNECT_GOOGLE: " " }, "dev-owner"],
     [{ NODE_ENV: "development", ...google }, "sign-in"],
+    [{ NODE_ENV: "development", VERCEL_ENV: "development", ...google }, "sign-in"],
+    [{ NODE_ENV: "development", VERCEL_ENV: "development" }, "dev-owner"],
     [{ NODE_ENV: "production" }, "closed"],
     [{ NODE_ENV: "production", BETTER_AUTH_SECRET: "s" }, "closed"],
-    [{ NODE_ENV: "production", ...google }, "closed"],
-    [{ NODE_ENV: "production", ...google, BETTER_AUTH_SECRET: " " }, "closed"],
-    [{ NODE_ENV: "production", ...google, BETTER_AUTH_SECRET: "s" }, "sign-in"],
+    [{ NODE_ENV: "production", ...google, BETTER_AUTH_SECRET: "s" }, "closed"],
+    [{ ...production, BETTER_AUTH_SECRET: "s" }, "closed"],
+    [{ ...production, ...google }, "closed"],
+    [{ ...production, ...google, BETTER_AUTH_SECRET: " " }, "closed"],
+    [{ ...production, ...google, BETTER_AUTH_SECRET: "s", BETTER_AUTH_URL: undefined }, "closed"],
+    [{ ...production, ...google, BETTER_AUTH_SECRET: "s", BETTER_AUTH_URL: "not a url" }, "closed"],
+    [{ ...production, ...google, BETTER_AUTH_SECRET: "s", BETTER_AUTH_URL: "http://meals.example" }, "closed"],
+    [{ ...production, ...google, BETTER_AUTH_SECRET: "s" }, "sign-in"],
+    [{ NODE_ENV: "production", VERCEL_ENV: "preview", VERCEL_URL: "meals-abc123-fam.vercel.app", ...google, BETTER_AUTH_SECRET: "s" }, "sign-in"],
   ];
   for (const [env, expected] of gateCases) {
     assert(gateMode(env) === expected, `gateMode(${JSON.stringify(env)}) is ${expected}`);
@@ -81,6 +96,51 @@ async function main() {
       `devOwnerAllowed(${JSON.stringify(env)}) is ${expected === "dev-owner"}`,
     );
   }
+
+  // The hosts Better Auth accepts requests on, decided from the environment
+  // alone: production's own addresses, a preview's own two, localhost only
+  // outside production, and never a wildcard.
+  const sameHosts = (env: Record<string, string | undefined>, expected: string[]) =>
+    JSON.stringify(authAllowedHosts(env)) === JSON.stringify(expected);
+  assert(
+    sameHosts(production, ["meals.example", "meals-fam.vercel.app"]),
+    "production allows BETTER_AUTH_URL's host and the production domain, not its per-deployment address",
+  );
+  assert(
+    sameHosts({ ...production, BETTER_AUTH_URL: undefined }, []) &&
+      sameHosts({ ...production, BETTER_AUTH_URL: "not a url" }, []) &&
+      sameHosts({ ...production, BETTER_AUTH_URL: "http://meals.example" }, []),
+    "production allows no host at all without a valid https BETTER_AUTH_URL, even with VERCEL_PROJECT_PRODUCTION_URL set",
+  );
+  assert(
+    sameHosts({ ...production, BETTER_AUTH_URL: "https://*.vercel.app", VERCEL_PROJECT_PRODUCTION_URL: "*.vercel.app" }, []),
+    "production never allows a wildcard host",
+  );
+  assert(
+    sameHosts({ ...production, VERCEL_BRANCH_URL: "meals-git-main-fam.vercel.app" }, ["meals.example", "meals-fam.vercel.app"]),
+    "production never allows a branch or preview address",
+  );
+  assert(
+    sameHosts(
+      { NODE_ENV: "production", VERCEL_ENV: "preview", VERCEL_URL: "meals-abc123-fam.vercel.app", VERCEL_BRANCH_URL: "meals-git-feature-fam.vercel.app", BETTER_AUTH_URL: "https://meals.example" },
+      ["meals-abc123-fam.vercel.app", "meals-git-feature-fam.vercel.app"],
+    ),
+    "a preview allows exactly its own per-deployment and branch addresses",
+  );
+  assert(
+    sameHosts({ NODE_ENV: "development" }, ["localhost:*", "127.0.0.1:*"]) &&
+      sameHosts({ NODE_ENV: "development", VERCEL_ENV: "development" }, ["localhost:*", "127.0.0.1:*"]),
+    "local development allows localhost and 127.0.0.1 on any port",
+  );
+  assert(sameHosts({ NODE_ENV: "production" }, []), "a production build outside Vercel allows no host");
+  assert(
+    authProtocol({ NODE_ENV: "production", VERCEL_ENV: "production" }) === "https" &&
+      authProtocol({ NODE_ENV: "production", VERCEL_ENV: "preview" }) === "https" &&
+      authProtocol({ NODE_ENV: "development", VERCEL_ENV: "development" }) === "auto" &&
+      authProtocol({ NODE_ENV: "development", VERCEL_ENV: "preview" }) === "auto",
+    "deployed builds resolve https; local runs take the protocol from the request",
+  );
+
 
   // /api/mcp's bearer check. Production with no key refuses every request,
   // with or without a token; development with no key is open.
