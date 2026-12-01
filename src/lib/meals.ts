@@ -45,11 +45,13 @@ function parseMeal(input: NewMeal): { name: string; effort: MealEffort; lines: s
   return { name, effort: input.effort as MealEffort, lines };
 }
 
-const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+// A non-UUID id would make Postgres throw on the uuid cast instead of finding nothing.
+function isMealId(id: string): boolean {
+  return /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(id);
+}
 
 export async function getMeal(id: string): Promise<MealDetails | null> {
-  // A non-UUID id would make Postgres throw on the uuid cast instead of finding nothing.
-  if (!UUID_PATTERN.test(id)) return null;
+  if (!isMealId(id)) return null;
   const db = await getDb();
   const [meal] = await db
     .select({ id: meals.id, name: meals.name, effort: meals.effort })
@@ -85,6 +87,7 @@ export async function addMeal(input: NewMeal): Promise<MealSummary> {
 }
 
 export async function updateMeal(id: string, input: NewMeal): Promise<MealSummary> {
+  if (!isMealId(id)) throw new MealError("That meal is no longer on the list.");
   const { name, effort, lines } = parseMeal(input);
 
   const db = await getDb();
