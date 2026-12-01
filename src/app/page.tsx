@@ -1,13 +1,7 @@
 import Link from "next/link";
 import { Suspense } from "react";
-import type { MealEffort } from "@/db/schema";
+import { EFFORT_LABELS } from "@/lib/meal-fields";
 import { listMeals } from "@/lib/meals";
-
-const effortLabel: Record<MealEffort, string> = {
-  quick: "Quick",
-  normal: "Normal",
-  "pick-up": "Pick-up",
-};
 
 export default function HomePage() {
   return (
@@ -40,7 +34,7 @@ async function Favourites() {
             className="flex min-h-11 items-center gap-3 px-4 py-2.5 hover:bg-stone-50"
           >
             <span className="min-w-0 flex-1 break-words">{meal.name}</span>
-            <span className="chip shrink-0">{effortLabel[meal.effort]}</span>
+            <span className="chip shrink-0">{EFFORT_LABELS[meal.effort]}</span>
           </Link>
         </li>
       ))}

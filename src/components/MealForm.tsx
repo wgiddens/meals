@@ -1,15 +1,9 @@
 "use client";
 
 import { useActionState } from "react";
-import type { MealEffort } from "@/db/schema";
 import type { MealFormState } from "@/app/meals/actions";
+import { EFFORT_LABELS, MAX_MEAL_NAME_LENGTH } from "@/lib/meal-fields";
 import type { NewMeal } from "@/lib/meals";
-
-const EFFORT_LABELS: Record<MealEffort, string> = {
-  quick: "Quick",
-  normal: "Normal",
-  "pick-up": "Pick-up",
-};
 
 export function MealForm({
   action: saveAction,
@@ -28,7 +22,7 @@ export function MealForm({
         <input
           name="name"
           required
-          maxLength={100}
+          maxLength={MAX_MEAL_NAME_LENGTH}
           autoFocus={!initialValues}
           autoComplete="off"
           defaultValue={values?.name ?? ""}

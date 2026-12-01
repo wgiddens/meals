@@ -1,6 +1,7 @@
 import { asc, eq, sql } from "drizzle-orm";
 import { getDb, isUniqueViolation } from "@/db";
 import { mealEfforts, mealIngredients, meals, type Meal, type MealEffort } from "@/db/schema";
+import { MAX_MEAL_NAME_LENGTH } from "@/lib/meal-fields";
 
 export type MealSummary = Pick<Meal, "id" | "name" | "effort">;
 
@@ -19,8 +20,6 @@ export type NewMeal = {
   ingredients: string;
 };
 
-const MAX_NAME_LENGTH = 100;
-
 export async function listMeals(): Promise<MealSummary[]> {
   const db = await getDb();
   return db
@@ -32,8 +31,8 @@ export async function listMeals(): Promise<MealSummary[]> {
 function parseMeal(input: NewMeal): { name: string; effort: MealEffort; lines: string[] } {
   const name = input.name.trim().replace(/\s+/g, " ");
   if (!name) throw new MealError("Give the meal a name.");
-  if (name.length > MAX_NAME_LENGTH) {
-    throw new MealError(`Keep the name to ${MAX_NAME_LENGTH} characters or fewer.`);
+  if (name.length > MAX_MEAL_NAME_LENGTH) {
+    throw new MealError(`Keep the name to ${MAX_MEAL_NAME_LENGTH} characters or fewer.`);
   }
   if (!mealEfforts.includes(input.effort as MealEffort)) {
     throw new MealError("Pick quick, normal or pick-up.");
