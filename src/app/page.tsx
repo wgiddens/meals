@@ -1,3 +1,4 @@
+import Link from "next/link";
 import { Suspense } from "react";
 import type { MealEffort } from "@/db/schema";
 import { listMeals } from "@/lib/meals";
@@ -11,7 +12,12 @@ const effortLabel: Record<MealEffort, string> = {
 export default function HomePage() {
   return (
     <section>
-      <h1 className="mb-3 text-xl font-semibold">Favourites</h1>
+      <div className="mb-3 flex items-center justify-between gap-3">
+        <h1 className="text-xl font-semibold">Favourites</h1>
+        <Link href="/meals/new" className="btn btn-primary min-h-11">
+          Add a meal
+        </Link>
+      </div>
       <Suspense fallback={<p className="text-stone-500">Loading favourites…</p>}>
         <Favourites />
       </Suspense>
