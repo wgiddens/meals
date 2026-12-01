@@ -336,3 +336,39 @@ export type Role = (typeof userRoles)[number];
 export type Family = typeof family.$inferSelect;
 export type Invitation = typeof invitations.$inferSelect;
 export type InvitationState = (typeof invitationStates)[number];
+
+/* -------------------------------------------------------------------------
+ * Meals: the family's favourites list
+ * ---------------------------------------------------------------------- */
+
+export const mealEffortEnum = pgEnum("meal_effort", ["quick", "normal", "pick-up"]);
+export const mealEfforts = mealEffortEnum.enumValues;
+
+export const meals = pgTable(
+  "meals",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    name: text("name").notNull(),
+    effort: mealEffortEnum("effort").notNull(),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [uniqueIndex("meals_name_lower_idx").on(sql`lower(${t.name})`)],
+);
+
+export const mealIngredients = pgTable(
+  "meal_ingredients",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    mealId: uuid("meal_id")
+      .notNull()
+      .references(() => meals.id, { onDelete: "cascade" }),
+    position: integer("position").notNull(),
+    line: text("line").notNull(),
+  },
+  (t) => [uniqueIndex("meal_ingredients_meal_position_idx").on(t.mealId, t.position)],
+);
+
+export type Meal = typeof meals.$inferSelect;
+export type MealIngredient = typeof mealIngredients.$inferSelect;
+export type MealEffort = (typeof mealEfforts)[number];
