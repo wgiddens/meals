@@ -28,7 +28,7 @@ export async function listMeals(): Promise<MealSummary[]> {
 }
 
 export async function addMeal(input: NewMeal): Promise<MealSummary> {
-  const name = input.name.trim();
+  const name = input.name.trim().replace(/\s+/g, " ");
   if (!name) throw new MealError("Give the meal a name.");
   if (name.length > MAX_NAME_LENGTH) {
     throw new MealError(`Keep the name to ${MAX_NAME_LENGTH} characters or fewer.`);
