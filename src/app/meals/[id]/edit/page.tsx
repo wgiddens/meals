@@ -1,7 +1,8 @@
 import { notFound } from "next/navigation";
 import { Suspense } from "react";
-import { updateMealAction } from "@/app/meals/actions";
+import { removeMealAction, updateMealAction } from "@/app/meals/actions";
 import { MealForm } from "@/components/MealForm";
+import { RemoveMealButton } from "@/components/RemoveMealButton";
 import { getMeal } from "@/lib/meals";
 
 export const metadata = { title: "Edit meal" };
@@ -23,9 +24,14 @@ async function EditMeal({ params }: { params: Promise<{ id: string }> }) {
   if (!meal) notFound();
 
   return (
-    <MealForm
-      action={updateMealAction.bind(null, meal.id)}
-      initialValues={{ name: meal.name, effort: meal.effort, ingredients: meal.ingredients.join("\n") }}
-    />
+    <>
+      <MealForm
+        action={updateMealAction.bind(null, meal.id)}
+        initialValues={{ name: meal.name, effort: meal.effort, ingredients: meal.ingredients.join("\n") }}
+      />
+      <div className="border-t border-stone-200 pt-6">
+        <RemoveMealButton action={removeMealAction.bind(null, meal.id)} name={meal.name} />
+      </div>
+    </>
   );
 }
