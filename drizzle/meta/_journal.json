@@ -22,6 +22,20 @@
       "when": 1794341594556,
       "tag": "0002_family",
       "breakpoints": true
+    },
+    {
+      "idx": 3,
+      "version": "7",
+      "when": 1796091089539,
+      "tag": "0003_meals",
+      "breakpoints": true
+    },
+    {
+      "idx": 4,
+      "version": "7",
+      "when": 1796091109037,
+      "tag": "0004_seed_favourites",
+      "breakpoints": true
     }
   ]
 }

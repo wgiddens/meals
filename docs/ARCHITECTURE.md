@@ -24,6 +24,7 @@ src/
   lib/
     dates.ts         calendar-date helpers in the household timezone
     format.ts        quantity/unit formatting and normalization
+    meals.ts         the favourites list
     recipes.ts       recipe CRUD + search (used by UI and MCP)
     plan.ts          weekly supper plan
     grocery.ts       aggregate plan ingredients → shopping list
@@ -46,7 +47,7 @@ src/
   proxy.ts           the sign-in gate: looks the session up on every request,
                      sends signed-out pages to /sign-in, 401s the API
   app/
-    page.tsx         Tonight + this week
+    page.tsx         the favourites list
     recipes/         list, detail, new, edit
     plan/            week editor
     grocery/         list with check-off and manual items
@@ -76,6 +77,8 @@ call the library, return JSON as text.
 ## Data model
 
 ```
+meals (name, effort=quick|normal|pick-up) ──< meal_ingredients (position, line)
+
 recipes ──< recipe_ingredients
    │
    └──< planned_meals (date, meal='supper', recipe_id | note, cooked)
@@ -100,6 +103,12 @@ verification                 (Better Auth's short-lived OAuth state)
   is one family.
 - `invitations.email` is stored lower-case and unique among pending
   invitations.
+- `meals.name` is unique ignoring case (a unique index on `lower(name)`).
+  An ingredient is one plain line; `position` orders a meal's lines.
+- The eight starting favourites from PRODUCT.md are inserted by a migration
+  (`drizzle/0004_seed_favourites.sql`), so every database gets them exactly
+  once: migrating again adds nothing and brings back nothing the family
+  renamed or removed.
 - `planned_meals` is unique on `(date, meal)`. Deleting a recipe sets
   `recipe_id` to null rather than deleting the plan entry.
 - A grocery list is a materialized snapshot of a plan window. Rebuilding

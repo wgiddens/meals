@@ -14,7 +14,7 @@ export const metadata: Metadata = {
 };
 
 const NAV = [
-  { href: "/", label: "This week" },
+  { href: "/", label: "Favourites" },
   { href: "/recipes", label: "Recipes" },
   { href: "/plan", label: "Plan" },
   { href: "/grocery", label: "Groceries" },
