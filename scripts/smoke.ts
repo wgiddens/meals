@@ -1,7 +1,8 @@
 /**
  * Checks against a throwaway embedded database: the sign-in gate's pure
  * decisions (gateMode, devOwnerAllowed, authAllowedHosts, safeReturnPath),
- * that every Server Action checks for a member, and the dev owner.
+ * that every Server Action checks for a member, the seeded favourites, and the
+ * dev owner.
  *   npm run smoke
  */
 import fs from "node:fs";
@@ -217,6 +218,35 @@ async function main() {
     }`,
   );
   assert(actionCount >= 6, `found the Server Actions to check (${actionCount})`);
+
+  // A fresh database starts with the eight favourites the seed migration adds.
+  const { listMeals, getMeal } = await import("@/lib/meals");
+  const { mealIngredients } = await import("@/db/schema");
+  const { count } = await import("drizzle-orm");
+  const seeded = await listMeals();
+  assert(
+    JSON.stringify(seeded.map(({ name, effort }) => ({ name, effort }))) ===
+      JSON.stringify([
+        { name: "Alfredo", effort: "quick" },
+        { name: "Breakfast for dinner (pancakes or waffles)", effort: "quick" },
+        { name: "Chicken and gnocchi soup", effort: "normal" },
+        { name: "Hamburgers", effort: "normal" },
+        { name: "Lasagna", effort: "normal" },
+        { name: "Shannon's barbecue chicken", effort: "normal" },
+        { name: "Steak on the grill", effort: "normal" },
+        { name: "Tacos", effort: "quick" },
+      ]),
+    "a fresh database lists the eight seeded favourites with their effort tags",
+  );
+  const [{ ingredientRows }] = await (await (await import("@/db")).getDb())
+    .select({ ingredientRows: count() })
+    .from(mealIngredients);
+  assert(ingredientRows === 47, `the seeded favourites have all 47 ingredient lines (${ingredientRows})`);
+  const steak = await getMeal(seeded[6].id);
+  assert(
+    JSON.stringify(steak?.ingredients) === JSON.stringify(["steaks", "steak seasoning", "potatoes", "butter"]),
+    "a seeded meal's ingredient lines come back in order",
+  );
 
   // The dev owner is created on first use, with the family row, and reused.
   const { ensureDevOwner, DEV_OWNER } = await import("@/lib/member");
