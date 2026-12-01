@@ -33,8 +33,8 @@ async function main() {
   ]) {
     assert(safeReturnPath(bad) === "/", `return path ${JSON.stringify(bad)} falls back to /`);
   }
-  assert(safeReturnPath("/plan?x=1") === "/plan?x=1", "return path /plan?x=1 is allowed");
-  assert(safeReturnPath("/recipes/abc") === "/recipes/abc", "return path /recipes/abc is allowed");
+  assert(safeReturnPath("/settings?x=1") === "/settings?x=1", "return path /settings?x=1 is allowed");
+  assert(safeReturnPath("/meals/abc/edit") === "/meals/abc/edit", "return path /meals/abc/edit is allowed");
 
   // Who is let in, decided from the environment alone. Production is checked
   // first: no sign-in configuration can make it reach the dev owner.
