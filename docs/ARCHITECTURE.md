@@ -24,7 +24,7 @@ src/
   lib/
     dates.ts         calendar-date helpers in the household timezone
     format.ts        quantity/unit formatting and normalization
-    meals.ts         the favourites list
+    meals.ts         the favourites list: list and add
     recipes.ts       recipe CRUD + search (used by UI and MCP)
     plan.ts          weekly supper plan
     grocery.ts       aggregate plan ingredients → shopping list
@@ -48,6 +48,7 @@ src/
                      sends signed-out pages to /sign-in, 401s the API
   app/
     page.tsx         the favourites list
+    meals/           add a meal (new/), with its actions.ts
     recipes/         list, detail, new, edit
     plan/            week editor
     grocery/         list with check-off and manual items
@@ -60,7 +61,7 @@ src/
     api/plate/route.ts  photo upload → recipe draft JSON
     api/import/route.ts URL → recipe draft JSON
   components/        RecipeForm, RecipeCard, GoogleSignInButton (client),
-                     FamilyControls (client)
+                     FamilyControls, MealForm (client)
 drizzle/             generated SQL migrations (committed)
 scripts/smoke.ts     end-to-end check of the data layer against a temp DB
 scripts/check-import.ts  importer checks against scripts/fixtures/import/*.html
