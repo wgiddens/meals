@@ -2,7 +2,7 @@
 
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
-import { addMeal, MealError, type NewMeal } from "@/lib/meals";
+import { addMeal, MealError, updateMeal, type NewMeal } from "@/lib/meals";
 import { requireMember } from "@/lib/member";
 
 export type MealFormState = { error: string; values: NewMeal } | null;
@@ -21,6 +21,27 @@ export async function addMealAction(_prev: MealFormState, formData: FormData): P
   };
   try {
     await addMeal(values);
+  } catch (err) {
+    if (err instanceof MealError) return { error: err.message, values };
+    throw err;
+  }
+  revalidatePath("/");
+  redirect("/");
+}
+
+export async function updateMealAction(
+  id: string,
+  _prev: MealFormState,
+  formData: FormData,
+): Promise<MealFormState> {
+  await requireMember();
+  const values: NewMeal = {
+    name: field(formData, "name"),
+    effort: field(formData, "effort"),
+    ingredients: field(formData, "ingredients"),
+  };
+  try {
+    await updateMeal(id, values);
   } catch (err) {
     if (err instanceof MealError) return { error: err.message, values };
     throw err;
