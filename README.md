@@ -11,7 +11,9 @@ How it's built: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
 
 ## Run it locally
 
-Requires Node 20+.
+Requires Node 26, the version CI and Vercel use. With
+[mise](https://mise.jdx.dev), `mise.toml` pins it and the Vercel CLI; run
+`mise install` once.
 
 ```bash
 npm install

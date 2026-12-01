@@ -1,0 +1,5 @@
+[tools]
+# Same major as CI (.github/workflows/ci.yml) and Vercel's builds.
+node = "26"
+# Vercel CLI, for `vercel env pull` and other project commands (docs/DEPLOY.md).
+"npm:vercel" = "57.0.0"
