@@ -10,14 +10,11 @@ const geistSans = Geist({
 
 export const metadata: Metadata = {
   title: { default: "Meals", template: "%s · Meals" },
-  description: "Family recipes, the week's suppers, and the grocery list.",
+  description: "The family's favourite dinners.",
 };
 
 const NAV = [
-  { href: "/", label: "This week" },
-  { href: "/recipes", label: "Recipes" },
-  { href: "/plan", label: "Plan" },
-  { href: "/grocery", label: "Groceries" },
+  { href: "/", label: "Favourites" },
 ];
 
 export default function RootLayout({ children }: { children: React.ReactNode }) {
@@ -25,36 +22,30 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
     <html lang="en" className={`${geistSans.variable} h-full antialiased`}>
       <body className="min-h-full flex flex-col bg-stone-50 text-stone-900">
         <header className="border-b border-stone-200 bg-white">
-          <nav className="mx-auto flex max-w-4xl items-center gap-1 overflow-x-auto px-4 py-3 whitespace-nowrap">
-            <Link href="/" className="mr-4 text-lg font-semibold tracking-tight">
-              🍽️ Meals
-            </Link>
-            {NAV.map((item) => (
-              <Link
-                key={item.href}
-                href={item.href}
-                className="rounded-md px-3 py-1.5 text-sm font-medium text-stone-600 hover:bg-stone-100 hover:text-stone-900"
-              >
-                {item.label}
+          <div className="mx-auto flex max-w-4xl items-center gap-1 px-4 py-2">
+            <nav className="flex min-w-0 flex-1 items-center gap-1 overflow-x-auto whitespace-nowrap">
+              <Link href="/" className="mr-4 inline-flex min-h-11 items-center text-lg font-semibold tracking-tight">
+                🍽️ Meals
               </Link>
-            ))}
-          </nav>
+              {NAV.map((item) => (
+                <Link
+                  key={item.href}
+                  href={item.href}
+                  className="inline-flex min-h-11 items-center rounded-md px-3 text-sm font-medium text-stone-600 hover:bg-stone-100 hover:text-stone-900"
+                >
+                  {item.label}
+                </Link>
+              ))}
+            </nav>
+            <Link
+              href="/settings"
+              className="inline-flex min-h-11 shrink-0 items-center rounded-md px-3 text-sm font-medium text-stone-600 hover:bg-stone-100 hover:text-stone-900"
+            >
+              Settings
+            </Link>
+          </div>
         </header>
         <main className="mx-auto w-full max-w-4xl flex-1 px-4 py-6">{children}</main>
-        <footer className="mx-auto flex w-full max-w-4xl flex-wrap items-center justify-between gap-2 px-4 py-6 text-xs text-stone-400">
-          <span>
-            Ask Claude, ChatGPT or Gemini &ldquo;what&rsquo;s for supper?&rdquo; once they&rsquo;re connected to
-            this app. See the README.
-          </span>
-          <span className="flex gap-3">
-            <Link href="/family" className="underline hover:text-stone-600">
-              Family
-            </Link>
-            <Link href="/account" className="underline hover:text-stone-600">
-              My account
-            </Link>
-          </span>
-        </footer>
       </body>
     </html>
   );

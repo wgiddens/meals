@@ -4,7 +4,7 @@
 
 ## How it was verified
 
-<!-- e.g. typecheck, lint, smoke and build pass locally; CI is green; clicked through /plan on a phone. -->
+<!-- e.g. typecheck, lint, smoke and build pass locally; CI is green; clicked through the favourites on a phone. -->
 
 ## Anything to do by hand
 

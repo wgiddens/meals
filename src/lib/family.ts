@@ -1,5 +1,5 @@
 import { and, asc, eq } from "drizzle-orm";
-import { getDb, schema, type Db } from "@/db";
+import { getDb, isUniqueViolation, schema, type Db } from "@/db";
 import type { Invitation, Role } from "@/db/schema";
 
 /**
@@ -192,14 +192,6 @@ function cleanName(name: string, what: string): string {
 
 /** Deliberately loose: Google decides what a real address is. */
 const EMAIL_SHAPE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
-
-/** Postgres unique_violation, as either driver reports it. */
-function isUniqueViolation(err: unknown): boolean {
-  for (let e: unknown = err; e && typeof e === "object"; e = (e as { cause?: unknown }).cause) {
-    if ((e as { code?: unknown }).code === "23505") return true;
-  }
-  return false;
-}
 
 /** Records an invitation. No email is sent. Owner only. */
 export async function inviteMember(

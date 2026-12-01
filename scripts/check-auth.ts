@@ -198,7 +198,7 @@ async function connectChild() {
     return call(name, `${base}/api/auth/sign-in/social`, {
       method: "POST",
       headers: { "content-type": "application/json", origin: base },
-      body: JSON.stringify({ provider: "google", callbackURL: `${base}/plan`, errorCallbackURL: `${base}/sign-in` }),
+      body: JSON.stringify({ provider: "google", callbackURL: `${base}/settings`, errorCallbackURL: `${base}/sign-in` }),
     }, browser);
   };
   const authorizeURL = async (name: Name, host: string, browser = "person") =>
@@ -248,7 +248,7 @@ async function connectChild() {
   const ownerLanding = await signIn("preview", PREVIEW_HOST, profile(OWNER_EMAIL, ownerSub));
   const [owner] = await users(OWNER_EMAIL);
   assert(
-    ownerLanding === `https://${PREVIEW_HOST}/plan` && owner?.role === "owner",
+    ownerLanding === `https://${PREVIEW_HOST}/settings` && owner?.role === "owner",
     `OWNER_EMAIL signs in through Connect and becomes the owner (landed on ${ownerLanding})`,
   );
   const tokenRequest = tokenRequests.at(-1)!;
@@ -273,7 +273,7 @@ async function connectChild() {
 
   const again = await signIn("preview", PREVIEW_DEPLOYMENT_HOST, profile(OWNER_EMAIL, ownerSub), "second-browser");
   assert(
-    again === `https://${PREVIEW_DEPLOYMENT_HOST}/plan` &&
+    again === `https://${PREVIEW_DEPLOYMENT_HOST}/settings` &&
       (await users(OWNER_EMAIL)).length === 1 &&
       (await instances.preview.db.select().from(schema.account).where(eq(schema.account.userId, owner.id))).length === 1,
     `the same Google account signing in again, on the per-deployment address, reaches the same account (landed on ${again})`,
@@ -283,7 +283,7 @@ async function connectChild() {
   await family.inviteMember({ id: owner.id }, { name: "Member", email: memberEmail }, instances.preview.db);
   const memberLanding = await signIn("preview", PREVIEW_HOST, profile(memberEmail, "222222222222222222222"), "member");
   assert(
-    memberLanding === `https://${PREVIEW_HOST}/plan` && (await users(memberEmail))[0]?.role === "member",
+    memberLanding === `https://${PREVIEW_HOST}/settings` && (await users(memberEmail))[0]?.role === "member",
     `an invited account becomes a Member (landed on ${memberLanding})`,
   );
 
@@ -822,15 +822,15 @@ async function main() {
     outcomeOf(await throughProxy(pathname, cookieHeader));
   const forged = `${ctx.authCookies.sessionToken.name}=${encodeURIComponent(`${session.token}.forged-signature`)}`;
   const madeUp = `${ctx.authCookies.sessionToken.name}=made-up`;
-  assert((await proxyOutcome("/plan", cookie)) === "through", "proxy: a member's session cookie gets to /plan");
-  assert((await proxyOutcome("/api/import", cookie)) === "through", "proxy: a member's session cookie gets to /api/import");
+  assert((await proxyOutcome("/settings", cookie)) === "through", "proxy: a member's session cookie gets to /settings");
+  assert((await proxyOutcome("/api/x", cookie)) === "through", "proxy: a member's session cookie gets to /api/x");
   for (const [label, c] of [["no cookie", undefined], ["a forged signature", forged], ["a made-up cookie", madeUp]] as const) {
-    const page = await proxyOutcome("/recipes?q=a", c);
-    assert(page === "/sign-in?next=%2Frecipes%3Fq%3Da", `proxy: ${label} is redirected to sign-in from a page (got ${page})`);
-    const api = await proxyOutcome("/api/plate", c);
+    const page = await proxyOutcome("/settings?q=a", c);
+    assert(page === "/sign-in?next=%2Fsettings%3Fq%3Da", `proxy: ${label} is redirected to sign-in from a page (got ${page})`);
+    const api = await proxyOutcome("/api/x", c);
     assert(api === "401", `proxy: ${label} gets 401 from /api/* (got ${api})`);
   }
-  for (const exempt of ["/sign-in", "/api/auth/get-session", "/api/mcp", "/.well-known/oauth-protected-resource"]) {
+  for (const exempt of ["/sign-in", "/api/auth/get-session"]) {
     assert((await proxyOutcome(exempt)) === "through", `proxy: ${exempt} is reachable signed out`);
   }
   // Only the exact exempt paths are exempt, not anything that starts the same.
@@ -838,19 +838,17 @@ async function main() {
     ["/api/auth", "401"],
     ["/api/authx", "401"],
     ["/api/authx/get-session", "401"],
-    ["/api/mcpx", "401"],
     ["/sign-inx", "/sign-in?next=%2Fsign-inx"],
     ["/sign-in/x", "/sign-in?next=%2Fsign-in%2Fx"],
-    ["/.well-knownx", "/sign-in?next=%2F.well-knownx"],
   ] as const) {
     const got = await proxyOutcome(lookAlike);
     assert(got === expected, `proxy: look-alike path ${lookAlike} is not exempt (got ${got})`);
   }
 
   // Production with sign-in not configured: a valid cookie gets nowhere.
-  const closedPage = outcomeOf(await closedMode(() => callProxy("/plan", cookie)));
-  assert(closedPage === "/sign-in?next=%2Fplan", `proxy: closed mode redirects even a valid cookie (got ${closedPage})`);
-  const closedApi = outcomeOf(await closedMode(() => callProxy("/api/import", cookie)));
+  const closedPage = outcomeOf(await closedMode(() => callProxy("/settings", cookie)));
+  assert(closedPage === "/sign-in?next=%2Fsettings", `proxy: closed mode redirects even a valid cookie (got ${closedPage})`);
+  const closedApi = outcomeOf(await closedMode(() => callProxy("/api/x", cookie)));
   assert(closedApi === "401", `proxy: closed mode answers 401 to /api/* even with a valid cookie (got ${closedApi})`);
   assert(
     (await closedMode(() => memberForRequest(new Headers({ cookie, host: "localhost:3000" })))) === null,
@@ -864,7 +862,7 @@ async function main() {
     .update(schema.session)
     .set({ expiresAt: new Date(Date.now() + 30 * DAY_MS) })
     .where(eq(schema.session.token, session.token));
-  const renewedThroughProxy = await throughProxy("/plan", cookie);
+  const renewedThroughProxy = await throughProxy("/settings", cookie);
   assert(outcomeOf(renewedThroughProxy) === "through", "proxy: the backdated session still gets through");
   const proxyRenewedDays = await daysLeft();
   assert(
@@ -879,7 +877,7 @@ async function main() {
     renewedCookie?.includes(encodeURIComponent(signed)) && Math.abs(maxAge - SESSION_MAX_AGE_SECONDS) < 5,
     `proxy: the response sets the renewed session cookie for 400 days (got ${renewedCookie ?? "no cookie"})`,
   );
-  const notRenewedAgain = await throughProxy("/plan", cookie);
+  const notRenewedAgain = await throughProxy("/settings", cookie);
   assert(
     notRenewedAgain.headers.getSetCookie().length === 0,
     "proxy: a session renewed less than a day ago sets no cookie",
@@ -962,9 +960,9 @@ async function main() {
   );
   const afterRemovalBody = await afterRemoval.json().catch(() => "unreadable");
   assert(afterRemovalBody === null, "get-session with the removed member's cookie returns no session");
-  const removedPage = await proxyOutcome("/plan", cookie);
-  assert(removedPage === "/sign-in?next=%2Fplan", `proxy: the removed member's cookie is redirected to sign-in (got ${removedPage})`);
-  const removedApi = await proxyOutcome("/api/import", cookie);
+  const removedPage = await proxyOutcome("/settings", cookie);
+  assert(removedPage === "/sign-in?next=%2Fsettings", `proxy: the removed member's cookie is redirected to sign-in (got ${removedPage})`);
+  const removedApi = await proxyOutcome("/api/x", cookie);
   assert(removedApi === "401", `proxy: the removed member's cookie gets 401 from /api/* (got ${removedApi})`);
   const comeBack = await refusal(createUser("Shannon", memberEmail));
   assert(comeBack === "NOT_INVITED", `a removed member cannot sign up again without a new invitation (got ${comeBack})`);

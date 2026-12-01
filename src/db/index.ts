@@ -68,4 +68,12 @@ export async function getDb(): Promise<Db> {
   return globalThis.__mealsDb;
 }
 
+/** Postgres unique_violation, as either driver reports it. */
+export function isUniqueViolation(err: unknown): boolean {
+  for (let e: unknown = err; e && typeof e === "object"; e = (e as { cause?: unknown }).cause) {
+    if ((e as { code?: unknown }).code === "23505") return true;
+  }
+  return false;
+}
+
 export { schema };
