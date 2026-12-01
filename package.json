@@ -16,13 +16,10 @@
     "smoke": "npm run check:auth && npm run check:accounts && tsx --tsconfig tsconfig.json scripts/smoke.ts"
   },
   "dependencies": {
-    "@anthropic-ai/sdk": "^1.4.0",
     "@electric-sql/pglite": "^0.5.15",
-    "@modelcontextprotocol/server": "^2.4.0",
     "@vercel/connect": "2.9.6",
     "better-auth": "~1.7.20",
     "drizzle-orm": "^0.45.4",
-    "mcp-handler": "^2.3.0",
     "next": "16.4.5",
     "postgres": "^4.0.0",
     "react": "19.3.0",
