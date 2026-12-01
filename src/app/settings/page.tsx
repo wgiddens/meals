@@ -14,7 +14,7 @@ export default function SettingsPage() {
       <ul className="space-y-3">
         {LINKS.map((link) => (
           <li key={link.href}>
-            <Link href={link.href} className="card block min-h-11 hover:shadow-md">
+            <Link href={link.href} className="card block min-h-11 hover:shadow-md focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-stone-500">
               <span className="block font-semibold">{link.label}</span>
               <span className="mt-1 block text-sm text-stone-600">{link.description}</span>
             </Link>
