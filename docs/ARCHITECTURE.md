@@ -66,7 +66,6 @@ scripts/smoke.ts     end-to-end check of the data layer against a temp DB
 scripts/check-import.ts  importer checks against scripts/fixtures/import/*.html
 scripts/check-auth.ts    sign-in foundation, the gate and Connect sign-in
 scripts/check-accounts.ts  the account rules, one section per criterion
-scripts/check-meals.ts     the favourites list's data layer
 scripts/migrate-if-configured.mjs  build step: migrate when DATABASE_URL is set
 docs/                this file, DEPLOY.md and PRODUCT.md
 ```
