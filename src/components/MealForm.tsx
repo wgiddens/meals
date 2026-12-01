@@ -2,7 +2,8 @@
 
 import { useActionState } from "react";
 import type { MealEffort } from "@/db/schema";
-import { addMealAction, type MealFormState } from "@/app/meals/actions";
+import type { MealFormState } from "@/app/meals/actions";
+import type { NewMeal } from "@/lib/meals";
 
 const EFFORT_LABELS: Record<MealEffort, string> = {
   quick: "Quick",
@@ -10,9 +11,15 @@ const EFFORT_LABELS: Record<MealEffort, string> = {
   "pick-up": "Pick-up",
 };
 
-export function MealForm() {
-  const [state, action, pending] = useActionState<MealFormState, FormData>(addMealAction, null);
-  const values = state?.values;
+export function MealForm({
+  action: saveAction,
+  initialValues,
+}: {
+  action: (prev: MealFormState, formData: FormData) => Promise<MealFormState>;
+  initialValues?: NewMeal;
+}) {
+  const [state, action, pending] = useActionState<MealFormState, FormData>(saveAction, null);
+  const values = state?.values ?? initialValues;
 
   return (
     <form action={action} className="space-y-5" aria-describedby="meal-error">
@@ -22,7 +29,7 @@ export function MealForm() {
           name="name"
           required
           maxLength={100}
-          autoFocus
+          autoFocus={!initialValues}
           autoComplete="off"
           defaultValue={values?.name ?? ""}
           className="input min-h-11 text-base"
