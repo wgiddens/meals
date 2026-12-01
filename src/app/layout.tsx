@@ -10,14 +10,11 @@ const geistSans = Geist({
 
 export const metadata: Metadata = {
   title: { default: "Meals", template: "%s · Meals" },
-  description: "Family recipes, the week's suppers, and the grocery list.",
+  description: "The family's favourite dinners.",
 };
 
 const NAV = [
   { href: "/", label: "Favourites" },
-  { href: "/recipes", label: "Recipes" },
-  { href: "/plan", label: "Plan" },
-  { href: "/grocery", label: "Groceries" },
 ];
 
 export default function RootLayout({ children }: { children: React.ReactNode }) {
@@ -49,12 +46,6 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
           </div>
         </header>
         <main className="mx-auto w-full max-w-4xl flex-1 px-4 py-6">{children}</main>
-        <footer className="mx-auto flex w-full max-w-4xl flex-wrap items-center justify-between gap-2 px-4 py-6 text-xs text-stone-400">
-          <span>
-            Ask Claude, ChatGPT or Gemini &ldquo;what&rsquo;s for supper?&rdquo; once they&rsquo;re connected to
-            this app. See the README.
-          </span>
-        </footer>
       </body>
     </html>
   );

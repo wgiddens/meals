@@ -9,8 +9,6 @@ import { lookUpMember, type MemberLookup } from "@/lib/member";
  * Exempt:
  *   /sign-in      so people can sign in
  *   /api/auth     the account sign-in endpoints (Better Auth)
- *   /api/mcp      assistants authenticate with their own bearer token
- *   /.well-known  the OAuth resource metadata the MCP 401 points to
  * Static assets and the favicon are excluded by the matcher below.
  *
  * This is the real check, not a cookie-presence check: the session is looked
@@ -34,13 +32,7 @@ import { lookUpMember, type MemberLookup } from "@/lib/member";
  */
 export async function proxy(request: NextRequest) {
   const { pathname } = request.nextUrl;
-  if (
-    pathname === SIGN_IN_PATH ||
-    pathname.startsWith("/api/auth/") ||
-    pathname === "/api/mcp" ||
-    pathname.startsWith("/api/mcp/") ||
-    pathname.startsWith("/.well-known/")
-  ) {
+  if (pathname === SIGN_IN_PATH || pathname.startsWith("/api/auth/")) {
     return NextResponse.next();
   }
 

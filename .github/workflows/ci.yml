@@ -21,9 +21,9 @@ jobs:
     name: Checks
     runs-on: ubuntu-latest
     timeout-minutes: 20
-    # No DATABASE_URL and no ANTHROPIC_API_KEY on purpose. Without DATABASE_URL
-    # the build's migrate step is a no-op and smoke + build use the embedded
-    # PGlite database, so CI needs no services and no secrets.
+    # No DATABASE_URL on purpose: the build's migrate step is a no-op and
+    # smoke + build use the embedded PGlite database, so CI needs no services
+    # and no secrets.
     env:
       NEXT_TELEMETRY_DISABLED: "1"
     steps:

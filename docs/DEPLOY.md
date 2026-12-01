@@ -120,8 +120,6 @@ any, redeploy.
 | `BETTER_AUTH_URL` | `https://<production-domain>` | Never set |
 | `VERCEL_CONNECT_GOOGLE` | The production connector's UID or `scl_` key | The preview connector's |
 | `OWNER_EMAIL` | The owner's Google email, until they first sign in | The same, for the Preview database's own owner |
-| `MCP_API_KEY` | Required: without it production refuses every `/api/mcp` request | Optional |
-| `ANTHROPIC_API_KEY`, `HOUSEHOLD_TIMEZONE` | As before | As before |
 
 - [ ] **Production sign-in variables set.** Until `VERCEL_CONNECT_GOOGLE`
       and `BETTER_AUTH_SECRET` are set and `BETTER_AUTH_URL` is a valid
@@ -134,9 +132,10 @@ any, redeploy.
       own two addresses only, whatever `BETTER_AUTH_URL` says, but `/family`
       would show `BETTER_AUTH_URL` as the address to pass on after an
       invitation.
-- [ ] **Delete the prototype's passcode variable** from Production and
-      Preview: the `HOUSEHOLD_…` variable other than `HOUSEHOLD_TIMEZONE`.
-      Nothing reads it any more.
+- [ ] **Delete the prototype's variables** from Production and Preview:
+      every `HOUSEHOLD_…` variable (the old passcode and
+      `HOUSEHOLD_TIMEZONE`), `MCP_API_KEY` and `ANTHROPIC_API_KEY`. Nothing
+      reads them any more.
 - [ ] **Locally**, nothing is needed. To try real Google sign-in on
       `localhost`, `vercel env pull` brings in the Development connector and
       a Vercel OIDC token (about 12 hours); use a throwaway local database,
