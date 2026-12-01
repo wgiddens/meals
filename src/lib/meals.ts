@@ -112,3 +112,9 @@ export async function updateMeal(id: string, input: NewMeal): Promise<MealSummar
     throw err;
   }
 }
+
+export async function removeMeal(id: string): Promise<void> {
+  if (!isMealId(id)) throw new MealError("That meal is no longer on the list.");
+  const db = await getDb();
+  await db.delete(meals).where(eq(meals.id, id));
+}
