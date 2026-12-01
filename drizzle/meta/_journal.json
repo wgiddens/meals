@@ -36,6 +36,13 @@
       "when": 1796091109037,
       "tag": "0004_seed_favourites",
       "breakpoints": true
+    },
+    {
+      "idx": 5,
+      "version": "7",
+      "when": 1796092331893,
+      "tag": "0005_drop_prototype",
+      "breakpoints": true
     }
   ]
 }
