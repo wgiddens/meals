@@ -19,7 +19,7 @@ src/
     schema.ts        Drizzle tables, enums, inferred types
     index.ts         getDb(): PGlite locally, Postgres when DATABASE_URL is set
   lib/
-    meals.ts         the favourites list: list and add
+    meals.ts         the favourites list: list, get, add and update
     auth.ts          getAuth(): Better Auth (Google, 400-day sessions, the
                      invite-only hooks, sign-in through Vercel Connect)
     auth-client.ts   Better Auth's browser client (starts Google sign-in)
@@ -33,7 +33,8 @@ src/
                      sends signed-out pages to /sign-in, 401s the API
   app/
     page.tsx         the favourites list
-    meals/           add a meal (new/), with its actions.ts
+    meals/           add a meal (new/), edit one ([id]/edit/), with their
+                     actions.ts
     sign-in/         "Continue with Google", refusal and not-configured states
     account/         My account: display name, sign out (+ actions.ts)
     family/          members, invitations, owner controls (+ actions.ts)
