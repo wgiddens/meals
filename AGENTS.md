@@ -10,5 +10,5 @@ This block is written and re-added by `next dev` — verify at `node_modules/nex
 
 ## Agent skills
 
-- Workflow: strict defaults: bundle review required, a bundle branch per bundle, no flow steps switched off. See `docs/wg/workflow.md`.
+- Workflow: strict defaults: no flow steps switched off; each idea is one PR to main. See `docs/wg/workflow.md`.
 - Tracker: GitHub, through `wg-github`. See `docs/wg/tracker.md`.

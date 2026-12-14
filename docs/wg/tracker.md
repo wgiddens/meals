@@ -16,10 +16,10 @@ Status is not tracked in labels: it's the card's column on the board below.
 | Our term | Type in our tracker |
 | --- | --- |
 | Idea | Issue, label `idea` |
-| Bundle | Issue, label `bundle` |
-| Slice | Issue, label `slice` |
+| Parent | Issue, label `parent` |
 | Spike | Issue, label `spike` |
-| Step | Checklist in the slice issue |
+| Bug | Issue, label `bug` |
+| Step | Checklist in the item's issue |
 
 ## Board
 
